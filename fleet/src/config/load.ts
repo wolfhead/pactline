@@ -203,11 +203,18 @@ function parseConfig(value: unknown, options: FleetConfigLoadOptions): FleetServ
   if (root.version !== 1) throw new Error('configuration.version must be 1')
 
   const service = record(root.service, 'service')
-  knownKeys(service, ['pactline', 'stateDirectory', 'pollInterval', 'maxConcurrentRuns', 'shutdownDeadline', 'http'], 'service')
+  knownKeys(service, ['pactline', 'git', 'stateDirectory', 'pollInterval', 'maxConcurrentRuns', 'shutdownDeadline', 'http'], 'service')
   const pactline = record(service.pactline, 'service.pactline')
   knownKeys(pactline, ['server', 'tokenEnv', 'executable'], 'service.pactline')
   const tokenEnv = pactline.tokenEnv === undefined ? 'PACTLINE_TOKEN' : nonEmpty(pactline.tokenEnv, 'service.pactline.tokenEnv')
   if (!ENVIRONMENT_NAME.test(tokenEnv)) throw new Error('service.pactline.tokenEnv must be an environment variable name')
+
+  const git = service.git === undefined ? {} : record(service.git, 'service.git')
+  knownKeys(git, ['proxyEnv'], 'service.git')
+  const proxyEnv = git.proxyEnv === undefined ? undefined : nonEmpty(git.proxyEnv, 'service.git.proxyEnv')
+  if (proxyEnv !== undefined && !ENVIRONMENT_NAME.test(proxyEnv)) {
+    throw new Error('service.git.proxyEnv must be an environment variable name')
+  }
 
   const http = service.http === undefined ? {} : record(service.http, 'service.http')
   knownKeys(http, ['address', 'port'], 'service.http')
@@ -256,6 +263,9 @@ function parseConfig(value: unknown, options: FleetConfigLoadOptions): FleetServ
         executable: pactline.executable === undefined
           ? 'pactline'
           : nonEmpty(pactline.executable, 'service.pactline.executable'),
+      },
+      git: {
+        ...(proxyEnv === undefined ? {} : { proxyEnv }),
       },
       stateDirectory: absolutePath(service.stateDirectory, 'service.stateDirectory'),
       pollIntervalMs: durationMilliseconds(service.pollInterval, 'service.pollInterval', DEFAULT_POLL_INTERVAL_MS),

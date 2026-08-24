@@ -209,6 +209,7 @@ describe('CodexHarnessAdapter', () => {
       PATH: '/bin', HOME: '/home/test', GITHUB_TOKEN: 'github-secret', PACTLINE_TOKEN: 'pactline-secret',
       OPENAI_API_KEY: 'openai-secret', SSH_AUTH_SOCK: '/tmp/agent.sock',
       GIT_SSH_COMMAND: '/tmp/credential-wrapper', GIT_CONFIG_PARAMETERS: 'credential.helper=evil', BUILD_FLAG: '1',
+      FLEET_GIT_PROXY: 'http://127.0.0.1:7897',
     })
     expect(env).toMatchObject({
       PATH: '/bin', HOME: '/home/test', BUILD_FLAG: '1', OPENAI_API_KEY: 'openai-secret',
@@ -219,6 +220,7 @@ describe('CodexHarnessAdapter', () => {
     expect(env).not.toHaveProperty('SSH_AUTH_SOCK')
     expect(env.GIT_SSH_COMMAND).toBeUndefined()
     expect(env.GIT_CONFIG_PARAMETERS).toBeUndefined()
+    expect(env.FLEET_GIT_PROXY).toBeUndefined()
   })
 })
 

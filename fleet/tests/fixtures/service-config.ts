@@ -3,6 +3,7 @@ export function serviceConfigYAML(options: {
   readonly firstWorkspace: string
   readonly secondWorkspace?: string
   readonly server?: string
+  readonly gitProxyEnv?: string
   readonly httpAddress?: string
   readonly httpPort?: number
   readonly firstProject?: number
@@ -27,6 +28,9 @@ service:
     server: ${options.server ?? 'http://localhost:8080'}
     tokenEnv: TEST_PACTLINE_TOKEN
     executable: /test/bin/pactline
+${options.gitProxyEnv === undefined ? '' : `  git:
+    proxyEnv: ${options.gitProxyEnv}
+`}
   stateDirectory: ${options.stateDirectory}
   pollInterval: 5s
   maxConcurrentRuns: 2

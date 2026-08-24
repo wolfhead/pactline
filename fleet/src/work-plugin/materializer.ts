@@ -16,6 +16,7 @@ import {
   verifyWorkspace,
 } from '../repository/workspace.js'
 import type { FleetWorkspace, RepositoryRevision } from '../repository/workspace.js'
+import type { FleetGitNetwork } from '../repository/network.js'
 import { commitDelivery, pushDelivery, verifyPublishedDelivery } from '../repository/publisher.js'
 import type { FleetFaultInjector, FleetRunMaterializer, MaterializedFleetRun } from '../scheduler/run-coordinator.js'
 import type { PactlineCLI } from '../pactline/client.js'
@@ -38,6 +39,7 @@ function routes(route: RuntimeRoute): RuntimeRoutes {
 export interface PluginRunMaterializerOptions {
   readonly adapters: () => readonly HarnessAdapter[]
   readonly environment: NodeJS.ProcessEnv
+  readonly gitNetwork?: () => FleetGitNetwork
   readonly now?: () => Date
   readonly registry: FleetRegistry
   readonly faultInjector?: FleetFaultInjector
@@ -118,7 +120,7 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
       deadline: new Date(this.now().getTime() + 30 * 60_000).toISOString(),
       prepareWorkspace: async () => {
         if (activeWorkspace !== undefined) {
-          await verifyWorkspace(activeWorkspace, this.options.environment)
+          await verifyWorkspace(activeWorkspace, this.options.environment, this.gitNetwork())
           return activeWorkspace
         }
         activeWorkspace = await prepareWorkspace({
@@ -129,6 +131,7 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
           branchPrefix: `fleet/${run.fleetId}/`,
           temporaryDirectory: policy.workspaceRoot,
           environment: this.options.environment,
+          network: this.gitNetwork(),
           taskIdentity: { projectNumber: run.projectNumber, taskNumber: run.taskNumber },
         })
         this.options.registry.bindTaskWorkspace(run.projectNumber, run.taskNumber, activeWorkspace)
@@ -187,10 +190,10 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
                   policy.definition.candidate?.revision ?? policy.definition.base.revision,
                   policy.definition.candidate !== undefined,
                 ) ?? await commitDelivery(
-                  activeWorkspace, policy.definition.allowedPaths, run.taskNumber, this.options.environment,
+                  activeWorkspace, policy.definition.allowedPaths, run.taskNumber, this.options.environment, this.gitNetwork(),
                 )
               : reusableCandidate ?? await commitDelivery(
-                activeWorkspace, policy.definition.allowedPaths, run.taskNumber, this.options.environment,
+                activeWorkspace, policy.definition.allowedPaths, run.taskNumber, this.options.environment, this.gitNetwork(),
               )
           if (policy.definition.candidate !== undefined
             && commitRecord.revision === policy.definition.candidate.revision) {
@@ -223,16 +226,17 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
                 deliveryAuthority,
                 this.gitCredential(policy),
                 this.options.environment,
+                this.gitNetwork(),
               )
             : policy.definition.candidate !== undefined
                 && commitRecord.revision === policy.definition.candidate.revision
               ? await verifyPublishedDelivery(
-                  activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy), this.options.environment,
+                  activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy), this.options.environment, this.gitNetwork(),
                 )
             : priorPush?.status === 'intended'
               ? await this.reconcilePush(activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy))
-                ?? await pushDelivery(activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy), this.options.environment)
-              : await pushDelivery(activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy), this.options.environment)
+                ?? await pushDelivery(activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy), this.options.environment, this.gitNetwork())
+              : await pushDelivery(activeWorkspace, commitRecord, deliveryAuthority, this.gitCredential(policy), this.options.environment, this.gitNetwork())
           if (push.revision !== commitRecord.revision || push.branch !== commitRecord.branch) {
             throw new Error('Fleet push changed the committed revision or branch')
           }
@@ -307,7 +311,7 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
     reuseCleanBase = false,
   ): Promise<{ readonly revision: string; readonly branch: string } | undefined> {
     if (workspace === undefined) throw new Error('Commit recovery has no persisted workspace')
-    const observed = await observeWorkspaceRevision(workspace, this.options.environment)
+    const observed = await observeWorkspaceRevision(workspace, this.options.environment, this.gitNetwork())
     if (observed.revision === baseRevision) {
       return reuseCleanBase && observed.clean
         ? { revision: observed.revision, branch: observed.branch }
@@ -321,7 +325,7 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
     workspace: FleetWorkspace,
     candidate: NonNullable<ReturnType<typeof frozenPluginPolicy>['definition']['candidate']>,
   ): Promise<{ readonly revision: string; readonly branch: string } | undefined> {
-    const observed = await observeWorkspaceRevision(workspace, this.options.environment)
+    const observed = await observeWorkspaceRevision(workspace, this.options.environment, this.gitNetwork())
     if (observed.revision !== candidate.revision || observed.branch !== candidate.branch) {
       throw new Error('Fleet correction candidate does not match the Task Workspace HEAD')
     }
@@ -332,7 +336,7 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
     workspace: FleetWorkspace,
     candidate: NonNullable<ReturnType<typeof frozenPluginPolicy>['definition']['candidate']>,
   ): Promise<void> {
-    const observed = await observeWorkspaceRevision(workspace, this.options.environment)
+    const observed = await observeWorkspaceRevision(workspace, this.options.environment, this.gitNetwork())
     if (observed.revision !== candidate.revision || observed.branch !== candidate.branch) {
       throw new Error('Fleet reused correction candidate does not match the Task Workspace HEAD')
     }
@@ -347,7 +351,7 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
   ): Promise<Parameters<typeof verifyPublishedDelivery>[1] | undefined> {
     if (workspace === undefined) throw new Error('Push recovery has no persisted workspace')
     try {
-      return await verifyPublishedDelivery(workspace, commit, authority, credential, this.options.environment)
+      return await verifyPublishedDelivery(workspace, commit, authority, credential, this.options.environment, this.gitNetwork())
     } catch (error) {
       if (error instanceof Error && error.message === 'Fleet delivery ref does not match the committed revision') return undefined
       throw error
@@ -363,6 +367,10 @@ export class PluginRunMaterializer implements FleetRunMaterializer {
     }).effect
     if (committed === undefined) throw new Error('Fleet Effect decision did not return its Effect fact')
     return committed
+  }
+
+  private gitNetwork(): FleetGitNetwork {
+    return this.options.gitNetwork?.() ?? {}
   }
 }
 

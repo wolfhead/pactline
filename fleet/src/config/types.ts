@@ -43,6 +43,9 @@ export interface FleetServiceConfig {
       readonly tokenEnv: string
       readonly executable: string
     }
+    readonly git: {
+      readonly proxyEnv?: string
+    }
     readonly stateDirectory: string
     readonly pollIntervalMs: number
     readonly maxConcurrentRuns: number

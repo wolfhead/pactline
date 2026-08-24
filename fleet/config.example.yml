@@ -5,6 +5,10 @@ service:
     server: http://localhost:8080
     tokenEnv: PACTLINE_TOKEN
     executable: /absolute/path/to/pactline
+  # Configure only an environment-variable reference. Never place a proxy URL
+  # or proxy credentials in this file.
+  # git:
+  #   proxyEnv: FLEET_GIT_PROXY
   stateDirectory: /absolute/path/to/pactline-fleet-state
   pollInterval: 10s
   maxConcurrentRuns: 1
