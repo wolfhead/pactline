@@ -3,6 +3,8 @@ import { access, lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { applyFleetGitNetwork, sanitizeFleetGitDiagnostic } from './network.js'
+import type { FleetGitNetwork } from './network.js'
 
 const RUN_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/
 
@@ -32,6 +34,7 @@ export interface PrepareWorkspaceOptions {
   readonly branchPrefix?: string
   readonly temporaryDirectory?: string
   readonly environment?: NodeJS.ProcessEnv
+  readonly network?: FleetGitNetwork
   readonly taskIdentity?: {
     readonly projectNumber: number
     readonly taskNumber: number
@@ -68,17 +71,17 @@ export function decodeFleetWorkspace(value: unknown): FleetWorkspace {
   }
 }
 
-function safeEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function safeEnvironment(source: NodeJS.ProcessEnv, network: FleetGitNetwork = {}): NodeJS.ProcessEnv {
   const safe: NodeJS.ProcessEnv = {}
   for (const key of ['PATH', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'SSL_CERT_FILE', 'SSL_CERT_DIR']) {
     if (source[key] !== undefined) safe[key] = source[key]
   }
-  return {
+  return applyFleetGitNetwork({
     ...safe,
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0',
     GIT_ASKPASS: '/usr/bin/false', GIT_SSH_COMMAND: 'ssh -oBatchMode=yes',
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.version', GIT_CONFIG_VALUE_0: 'HTTP/1.1',
-  }
+  }, network)
 }
 
 function runGit(args: readonly string[], cwd: string, environment: NodeJS.ProcessEnv, timeoutMs = 300_000): Promise<string> {
@@ -93,7 +96,14 @@ function runGit(args: readonly string[], cwd: string, environment: NodeJS.Proces
     child.once('error', reject)
     child.once('close', code => {
       clearTimeout(timer)
-      if (code !== 0) { reject(new Error(`Git command failed: ${Buffer.concat(stderr).toString('utf8').trim()}`)); return }
+      if (code !== 0) {
+        const diagnostic = sanitizeFleetGitDiagnostic(
+          Buffer.concat(stderr).toString('utf8').trim(),
+          environment.ALL_PROXY,
+        )
+        reject(new Error(`Git command failed: ${diagnostic}`))
+        return
+      }
       resolvePromise(Buffer.concat(stdout).toString('utf8').trim())
     })
   })
@@ -110,7 +120,11 @@ async function assertContained(root: string, target: string): Promise<void> {
   if (relation === '' || relation.startsWith('..') || isAbsolute(relation)) throw new Error('Repository escaped its Task Workspace root')
 }
 
-export async function verifyWorkspace(workspace: FleetWorkspace, environment: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function verifyWorkspace(
+  workspace: FleetWorkspace,
+  environment: NodeJS.ProcessEnv = process.env,
+  network: FleetGitNetwork = {},
+): Promise<void> {
   const rootInfo = await lstat(workspace.root)
   const repositoryInfo = await lstat(workspace.repositoryPath)
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink() || !repositoryInfo.isDirectory() || repositoryInfo.isSymbolicLink()) {
@@ -121,7 +135,7 @@ export async function verifyWorkspace(workspace: FleetWorkspace, environment: No
     throw new Error('Fleet workspace root is outside its recorded temporary parent')
   }
   await assertContained(workspace.root, workspace.repositoryPath)
-  const safe = safeEnvironment(environment)
+  const safe = safeEnvironment(environment, network)
   const top = await realpath(resolve(await runGit(['rev-parse', '--show-toplevel'], workspace.repositoryPath, safe)))
   if (top !== await realpath(workspace.repositoryPath)) throw new Error('Git top-level does not match the admitted repository path')
   const origin = (await runGit(['config', '--get', 'remote.origin.url'], workspace.repositoryPath, safe)).replace(/\/$/, '').replace(/\.git$/, '')
@@ -137,9 +151,10 @@ export async function verifyWorkspace(workspace: FleetWorkspace, environment: No
 export async function observeWorkspaceRevision(
   workspace: FleetWorkspace,
   environment: NodeJS.ProcessEnv = process.env,
+  network: FleetGitNetwork = {},
 ): Promise<{ readonly revision: string; readonly branch: string; readonly clean: boolean }> {
-  await verifyWorkspace(workspace, environment)
-  const safe = safeEnvironment(environment)
+  await verifyWorkspace(workspace, environment, network)
+  const safe = safeEnvironment(environment, network)
   const revision = (await runGit(['rev-parse', 'HEAD'], workspace.repositoryPath, safe)).trim()
   const branch = (await runGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], workspace.repositoryPath, safe)).trim()
   const porcelain = (await runGit(['status', '--porcelain=v1', '--untracked-files=all'], workspace.repositoryPath, safe)).trimEnd()
@@ -152,15 +167,16 @@ export async function observeRemoteRevision(
   workspace: FleetWorkspace,
   branch: string,
   environment: NodeJS.ProcessEnv = process.env,
+  network: FleetGitNetwork = {},
 ): Promise<string | undefined> {
-  await verifyWorkspace(workspace, environment)
+  await verifyWorkspace(workspace, environment, network)
   if (branch.trim() === '' || branch.includes('..') || /[~^:?*[\\\s]/.test(branch)) {
     throw new Error('Remote branch authority is invalid')
   }
   const output = await runGit(
     ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`],
     workspace.repositoryPath,
-    safeEnvironment(environment),
+    safeEnvironment(environment, network),
   )
   if (output.trim() === '') return undefined
   const [revision, ref, ...extra] = output.trim().split(/\s+/)
@@ -197,7 +213,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
     ? await mkdtemp(join(parent, 'pactline-fleet-'))
     : join(parent, `pactline-fleet-project-${String(options.taskIdentity.projectNumber)}-task-${String(options.taskIdentity.taskNumber)}`)
   const repositoryPath = join(root, 'repository')
-  const environment = safeEnvironment(options.environment ?? process.env)
+  const environment = safeEnvironment(options.environment ?? process.env, options.network)
   const taskBranch = options.taskIdentity === undefined
     ? undefined
     : `fleet/project-${String(options.taskIdentity.projectNumber)}/task-${String(options.taskIdentity.taskNumber)}`
@@ -211,7 +227,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
           mode: 'review', root, temporaryParent: parent, repositoryPath,
           source: options.input.source, baseRevision: options.input.revision,
         }
-    await verifyWorkspace(workspace, options.environment)
+    await verifyWorkspace(workspace, options.environment, options.network)
     return workspace
   }
   try {
@@ -238,7 +254,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
       await runGit(['checkout', '--quiet', '--detach', checkoutRevision], repositoryPath, environment)
       workspace = { mode: 'review', root, temporaryParent: parent, repositoryPath, source: options.input.source, baseRevision: fetched }
     }
-    await verifyWorkspace(workspace, options.environment)
+    await verifyWorkspace(workspace, options.environment, options.network)
     return workspace
   } catch (error) {
     await rm(root, { recursive: true, force: true }).catch(() => undefined)

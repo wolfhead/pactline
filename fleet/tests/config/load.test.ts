@@ -12,6 +12,7 @@ describe('Fleet service configuration', () => {
       stateDirectory: '/tmp/fleet-state',
       firstWorkspace: '/tmp/fleet-work/first',
       secondWorkspace: '/tmp/fleet-work/second',
+      gitProxyEnv: 'FLEET_GIT_PROXY',
     })
     const snapshot = parseFleetConfig(source, '/tmp/fleet.yml', {
       knownAdapterIds: adapters,
@@ -21,6 +22,7 @@ describe('Fleet service configuration', () => {
     expect(snapshot.loadedAt).toBe('2026-08-15T10:00:00.000Z')
     expect(snapshot.revision).toMatch(/^[a-f0-9]{64}$/)
     expect(snapshot.config.service).toMatchObject({
+      git: { proxyEnv: 'FLEET_GIT_PROXY' },
       stateDirectory: '/tmp/fleet-state',
       pollIntervalMs: 5_000,
       shutdownDeadlineMs: 15_000,
@@ -57,6 +59,7 @@ describe('Fleet service configuration', () => {
     ['non-loopback listener', { httpAddress: '0.0.0.0' }, 'must be a loopback address'],
     ['relative state path', { stateDirectory: 'state' }, 'service.stateDirectory must be an absolute path'],
     ['unknown Adapter', { firstAdapter: 'unknown' }, 'adapter is unavailable: unknown'],
+    ['invalid Git proxy environment reference', { gitProxyEnv: 'not-an-env-name!' }, 'service.git.proxyEnv must be an environment variable name'],
   ])('rejects %s', (_name, changes, message) => {
     const source = serviceConfigYAML({
       stateDirectory: '/tmp/fleet-state',

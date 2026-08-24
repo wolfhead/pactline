@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -69,6 +69,31 @@ describe('Task Workspace and coordinator verification', () => {
     expect(() => assertProposalMatchesObservation({ ...proposal, changedPaths: ['other.txt'] }, { git, commands }, {
       baseHead: revision, allowedPaths: ['README.md'],
     })).toThrow('changed paths')
+  })
+
+  it('routes remote materialization through the explicit proxy and redacts proxy diagnostics', async () => {
+    let error: Error | undefined
+    try {
+      await prepareWorkspace({
+        input: {
+          source: 'https://github.com/wolfhead/pactline.git',
+          ref: 'refs/heads/main',
+          revision: 'a'.repeat(40),
+        },
+        mode: 'execution',
+        runId: 'proxy-failure',
+        temporaryDirectory: directory,
+        network: { proxy: 'http://127.0.0.1:1' },
+      })
+    } catch (caught) {
+      if (caught instanceof Error) error = caught
+      else throw caught
+    }
+
+    expect(error?.message).toContain('[configured Git proxy]')
+    expect(error?.message).not.toContain('127.0.0.1')
+    expect(error?.message).not.toContain('http://127.0.0.1:1')
+    expect((await readdir(directory)).filter(name => name.startsWith('pactline-fleet-'))).toEqual([])
   })
 
   it('reopens the deterministic Workspace for one Task without sharing it with another Task', async () => {

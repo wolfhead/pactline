@@ -88,6 +88,51 @@ function unableProposal(runId: string, claimId: string): ExecutionProposal {
 }
 
 describe('ClaimStageRunCoordinator', () => {
+  it('releases the Claim without binding a Task runtime when Git materialization times out', async () => {
+    const { origin, revision, registry, fleet } = await fixture()
+    const criterion = { id: 'criterion-1', revision: 1 }
+    const client = new InMemoryPactlineClient(21, [criterion])
+    const definition: FleetWorkDefinition = {
+      caseId: 'workspace-timeout', taskNumber: 21, taskVersion: 1,
+      base: { source: origin, ref: 'refs/heads/main', revision },
+      repository: { provider: 'github', host: 'github.com', owner: 'wolfhead', name: 'pactline' },
+      allowedPaths: ['README.md'], verificationCommands: ['true'], criteria: [criterion],
+    }
+    const adapter: HarnessAdapter = {
+      id: 'replay', version: 'timeout-test',
+      probe: async () => ({
+        nativeTools: true, structuredResult: true, eventStream: true, cancellation: true, sessionResume: true,
+        sandboxModes: ['workspace_write'], supportedStages: ['execution'],
+      }),
+      run: () => Promise.reject(new Error('Harness must not start after a Workspace timeout')),
+    }
+    const coordinator = new ClaimStageRunCoordinator({
+      registry, client, clientSessionId: 'fleet-service-test',
+      materializer: {
+        materialize: async () => ({
+          definition,
+          router: new StaticRuntimeRouter([adapter], routes()),
+          deadline: '2099-08-17T00:00:00Z',
+          prepareWorkspace: () => Promise.reject(new Error('Git command timed out: git fetch')),
+        }),
+      },
+    })
+    const run = registry.admitRun(fleet.id, {
+      taskNumber: 21, taskVersion: 1, stage: 'execution',
+      frozenPolicy: { definition, route: routes().execution },
+    })
+
+    await expect(coordinator.execute(run.runId, new AbortController().signal)).resolves.toEqual({
+      kind: 'released', reason: 'Git command timed out: git fetch',
+    })
+    expect(client.activity).toBe('available')
+    expect(registry.getTaskRuntime(5, 21)).toBeUndefined()
+    expect(registry.getRun(run.runId)).toMatchObject({
+      state: 'released', disposition: 'Git command timed out: git fetch',
+    })
+    registry.close()
+  })
+
   it('retains structured mismatch evidence and resumes the same Task runtime on the next Run', async () => {
     const { directory, origin, revision, registry, fleet } = await fixture()
     const criterion = { id: 'criterion-1', revision: 1 }

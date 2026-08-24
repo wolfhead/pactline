@@ -57,6 +57,21 @@ describe('FleetConfigManager', () => {
     expect(manager.snapshot.config.fleets.first?.routing.execution.model).toBe('gpt-5.6-sol-updated')
   })
 
+  it('atomically reloads the Git proxy environment reference', async () => {
+    const { directory, configPath, manager } = await fixture()
+    await manager.loadInitial()
+    await writeFile(configPath, serviceConfigYAML({
+      stateDirectory: join(directory, 'state'),
+      firstWorkspace: join(directory, 'work', 'first'),
+      gitProxyEnv: 'FLEET_GIT_PROXY',
+    }))
+
+    const result = await manager.reload()
+
+    expect(result.applied).toBe(true)
+    expect(manager.snapshot.config.service.git).toEqual({ proxyEnv: 'FLEET_GIT_PROXY' })
+  })
+
   it('rejects process-bound changes until restart', async () => {
     const { directory, configPath, manager } = await fixture()
     const initial = await manager.loadInitial()

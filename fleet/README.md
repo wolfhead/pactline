@@ -91,6 +91,26 @@ node lib/bin.js serve --config /absolute/path/to/fleet.yml
 
 Never place Pactline, model, or repository-provider credentials in Fleet YAML.
 
+When the host requires an outbound proxy for repository access, register only
+the environment-variable name and export a credential-free proxy URL before
+starting Fleet:
+
+```yaml
+service:
+  git:
+    proxyEnv: FLEET_GIT_PROXY
+```
+
+```bash
+export FLEET_GIT_PROXY=http://127.0.0.1:7897
+```
+
+Fleet validates HTTP, HTTPS, `socks5`, and `socks5h` proxy URLs before service
+startup. The resolved value is passed only to coordinator-owned Git subprocesses;
+it is not persisted in the Fleet registry or inherited by Harness Adapters,
+work plugins, or fixed verification commands. Proxy URLs containing credentials
+are rejected.
+
 ## Resident Service Foundation
 
 M5.1 adds a resident, non-scheduling service foundation. It validates

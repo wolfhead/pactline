@@ -14,6 +14,8 @@ import { FleetObservationProjector } from '../observation/projection.js'
 import { PactlineCLI } from '../pactline/client.js'
 import type { PactlinePreflightResult } from '../pactline/types.js'
 import { FleetRegistry } from '../registry/fleet-registry.js'
+import { resolveFleetGitNetwork } from '../repository/network.js'
+import type { FleetGitNetwork } from '../repository/network.js'
 import { FairFleetScheduler, type FleetSchedulerCycle } from '../scheduler/fair-scheduler.js'
 import { FleetRunReconciler } from '../recovery/reconciler.js'
 import { ClaimStageRunCoordinator, type FleetFaultInjector } from '../scheduler/run-coordinator.js'
@@ -331,6 +333,7 @@ export class FleetService {
   }
 
   private async prepareDirectories(snapshot: FleetConfigSnapshot): Promise<string> {
+    this.gitNetwork(snapshot)
     const stateDirectory = await ensurePrivateDirectory(snapshot.config.service.stateDirectory)
     await Promise.all([
       ensurePrivateDirectory(join(stateDirectory, 'runs')),
@@ -364,6 +367,7 @@ export class FleetService {
       const materializer = new PluginRunMaterializer({
         adapters: () => [...this.adapters.values()],
         environment: this.environment,
+        gitNetwork: () => this.gitNetwork(this.manager.snapshot),
         now: this.now,
         registry: this.registry,
         ...(this.options.faultInjector === undefined ? {} : { faultInjector: this.options.faultInjector }),
@@ -414,11 +418,17 @@ export class FleetService {
     this.healthStore.setRegistry('ok', this.registry.listNonTerminalRuns().length)
   }
 
+  private gitNetwork(snapshot: FleetConfigSnapshot): FleetGitNetwork {
+    return resolveFleetGitNetwork(snapshot.config.service.git.proxyEnv, this.environment)
+  }
+
   private configureDefaultAdapters(snapshot: FleetConfigSnapshot): void {
     if (!this.defaultAdapters) return
     const environment = { ...this.environment }
     delete environment.PACTLINE_TOKEN
     delete environment[snapshot.config.service.pactline.tokenEnv]
+    const gitProxyEnvironment = snapshot.config.service.git.proxyEnv
+    if (gitProxyEnvironment !== undefined) delete environment[gitProxyEnvironment]
     const adapters: HarnessAdapter[] = [
       new CodexHarnessAdapter({ environment }),
       new DeepSeekHarnessAdapter({ environment }),

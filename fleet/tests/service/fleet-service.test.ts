@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import Database from 'better-sqlite3'
 import type {
   HarnessAdapter,
   HarnessCapabilities,
@@ -69,7 +70,10 @@ async function availablePort(): Promise<number> {
   return address.port
 }
 
-async function fixture(adapter: ProbeAdapter): Promise<{
+async function fixture(adapter: ProbeAdapter, options: {
+  readonly gitProxyEnv?: string
+  readonly environment?: NodeJS.ProcessEnv
+} = {}): Promise<{
   directory: string
   configPath: string
   service: FleetService
@@ -81,12 +85,13 @@ async function fixture(adapter: ProbeAdapter): Promise<{
     stateDirectory: join(directory, 'state'),
     firstWorkspace: join(directory, 'work', 'first'),
     httpPort: await availablePort(),
+    ...(options.gitProxyEnv === undefined ? {} : { gitProxyEnv: options.gitProxyEnv }),
   }))
   let preflights = 0
   const service = new FleetService(configPath, {
     adapters: [adapter],
     logger: new NullFleetLogger(),
-    environment: { TEST_PACTLINE_TOKEN: 'not-a-real-test-token' },
+    environment: { TEST_PACTLINE_TOKEN: 'not-a-real-test-token', ...options.environment },
     createPactlineClient: () => ({
       async preflight() {
         preflights += 1
@@ -120,6 +125,60 @@ async function eventually(assertion: () => void, timeoutMs = 2_000): Promise<voi
 }
 
 describe('FleetService M5.1 lifecycle', () => {
+  it('validates the configured Git proxy before creating service state', async () => {
+    const { directory, service } = await fixture(new ProbeAdapter(), { gitProxyEnv: 'FLEET_GIT_PROXY' })
+
+    await expect(service.start()).rejects.toThrow('references unavailable environment variable: FLEET_GIT_PROXY')
+    await expect(readFile(join(directory, 'state', 'fleet.sqlite3'))).rejects.toThrow()
+  })
+
+  it('keeps the resolved Git proxy out of health and the registry configuration ledger', async () => {
+    const proxy = 'http://127.0.0.1:7897'
+    const { directory, service } = await fixture(new ProbeAdapter(), {
+      gitProxyEnv: 'FLEET_GIT_PROXY',
+      environment: { FLEET_GIT_PROXY: proxy },
+    })
+    await service.start()
+    try {
+      expect(JSON.stringify(service.health)).not.toContain(proxy)
+      const database = new Database(join(directory, 'state', 'fleet.sqlite3'), { readonly: true })
+      try {
+        const rows = database.prepare('SELECT config_json FROM configuration_revisions').all() as Array<{ config_json: string }>
+        expect(rows).toHaveLength(1)
+        expect(rows[0]!.config_json).toContain('FLEET_GIT_PROXY')
+        expect(rows[0]!.config_json).not.toContain(proxy)
+      } finally {
+        database.close()
+      }
+    } finally {
+      await service.stop('test complete')
+    }
+  })
+
+  it('rejects an unavailable proxy reference during reload without replacing the active snapshot', async () => {
+    const { directory, configPath, service } = await fixture(new ProbeAdapter(), {
+      environment: { FLEET_GIT_PROXY: 'http://127.0.0.1:7897' },
+    })
+    await service.start()
+    try {
+      const originalRevision = service.health.config.revision
+      await writeFile(configPath, serviceConfigYAML({
+        stateDirectory: join(directory, 'state'),
+        firstWorkspace: join(directory, 'work', 'first'),
+        httpPort: service.address.port,
+        gitProxyEnv: 'UNAVAILABLE_GIT_PROXY',
+      }))
+
+      await expect(service.reload()).resolves.toMatchObject({
+        applied: false,
+        error: 'service.git.proxyEnv references unavailable environment variable: UNAVAILABLE_GIT_PROXY',
+      })
+      expect(service.health.config.revision).toBe(originalRevision)
+    } finally {
+      await service.stop('test complete')
+    }
+  })
+
   it('starts ready, reloads atomically, and stops without starting work', async () => {
     const adapter = new ProbeAdapter()
     const { directory, configPath, service } = await fixture(adapter)

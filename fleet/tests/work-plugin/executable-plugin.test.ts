@@ -39,7 +39,7 @@ describe('executable Fleet work plugin', () => {
 let input = ''
 for await (const chunk of process.stdin) input += chunk
 const request = JSON.parse(input)
-if (process.env.TEST_PACTLINE_TOKEN || process.env.PACTLINE_TOKEN || process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY || process.env.LOCAL_TEST_GIT) process.exit(9)
+if (process.env.TEST_PACTLINE_TOKEN || process.env.PACTLINE_TOKEN || process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY || process.env.LOCAL_TEST_GIT || process.env.FLEET_GIT_PROXY) process.exit(9)
 if (process.env.LOCAL_TEST_CODE_CHANGE !== 'code-change-only') process.exit(10)
 const criterion = request.taskPacket.criteria[0]
 process.stdout.write(JSON.stringify({ ok: true, data: {
@@ -61,7 +61,7 @@ process.stdout.write(JSON.stringify({ ok: true, data: {
       {
         PATH: process.env.PATH,
         TEST_PACTLINE_TOKEN: 'not-real', PACTLINE_TOKEN: 'not-real', DEEPSEEK_API_KEY: 'not-real', OPENAI_API_KEY: 'not-real',
-        LOCAL_TEST_GIT: 'git-write', LOCAL_TEST_CODE_CHANGE: 'code-change-only',
+        LOCAL_TEST_GIT: 'git-write', LOCAL_TEST_CODE_CHANGE: 'code-change-only', FLEET_GIT_PROXY: 'http://127.0.0.1:7897',
       },
       'plugin-test',
     )
