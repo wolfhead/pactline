@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
-import { TaskComposerProvider, useTaskComposer } from './TaskComposer'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { TaskComposerProvider, TaskCreatePage, useTaskComposer } from './TaskComposer'
 import * as projectsAPI from '@/api/projects'
 import * as tasksAPI from '@/api/tasks'
 import type { Task, TaskAttachment, TaskAttachmentUpload } from '@/task-types'
@@ -90,6 +90,20 @@ function ContextualTrigger({ onCreated }: { onCreated: (task: Task) => void }) {
   )
 }
 
+function renderComposer(onCreated: (task: Task) => void) {
+  return render(
+    <MemoryRouter initialEntries={['/tasks']}>
+      <TaskComposerProvider>
+        <Routes>
+          <Route path="/tasks" element={<ContextualTrigger onCreated={onCreated} />} />
+          <Route path="/tasks/new" element={<TaskCreatePage />} />
+          <Route path="/tasks/:number" element={<p>Created task</p>} />
+        </Routes>
+      </TaskComposerProvider>
+    </MemoryRouter>,
+  )
+}
+
 describe('TaskComposer', () => {
   beforeEach(() => {
     vi.mocked(projectsAPI.listProjects).mockResolvedValue([{
@@ -140,6 +154,7 @@ describe('TaskComposer', () => {
       activity: [],
     })
     vi.mocked(tasksAPI.createTask).mockResolvedValue(CREATED_TASK)
+    vi.mocked(tasksAPI.listLabels).mockResolvedValue([])
     vi.mocked(tasksAPI.createTaskAttachmentUpload).mockResolvedValue(UPLOAD)
     vi.mocked(tasksAPI.uploadTaskAttachment).mockResolvedValue()
     vi.mocked(tasksAPI.completeTaskAttachmentUploadVersioned).mockResolvedValue({
@@ -155,13 +170,7 @@ describe('TaskComposer', () => {
 
   it('requires a structured brief and preserves contextual project defaults', async () => {
     const onCreated = vi.fn()
-    render(
-      <MemoryRouter>
-        <TaskComposerProvider>
-          <ContextualTrigger onCreated={onCreated} />
-        </TaskComposerProvider>
-      </MemoryRouter>,
-    )
+    renderComposer(onCreated)
 
     fireEvent.click(screen.getByRole('button', { name: 'Open composer' }))
 
@@ -184,10 +193,14 @@ describe('TaskComposer', () => {
       title: CREATED_TASK.title,
       context: CREATED_TASK.context,
       expected_result: CREATED_TASK.expected_result,
+      description: '',
       project_number: 12,
       milestone_id: 'milestone-1',
       assignee_id: null,
       priority: 'none',
+      start_date: null,
+      due_date: null,
+      label_ids: [],
     }))
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(CREATED_TASK))
   })
@@ -204,13 +217,7 @@ describe('TaskComposer', () => {
         taskVersion: 3,
       })
     const onCreated = vi.fn()
-    render(
-      <MemoryRouter>
-        <TaskComposerProvider>
-          <ContextualTrigger onCreated={onCreated} />
-        </TaskComposerProvider>
-      </MemoryRouter>,
-    )
+    renderComposer(onCreated)
     fireEvent.click(screen.getByRole('button', { name: 'Open composer' }))
     const title = await screen.findByRole('textbox', { name: /标题/ })
     const context = screen.getByRole('textbox', { name: /背景 \/ 问题/ })
@@ -248,13 +255,7 @@ describe('TaskComposer', () => {
       .mockRejectedValueOnce(new Error('network unavailable'))
       .mockResolvedValueOnce(UPLOAD)
     const onCreated = vi.fn()
-    render(
-      <MemoryRouter>
-        <TaskComposerProvider>
-          <ContextualTrigger onCreated={onCreated} />
-        </TaskComposerProvider>
-      </MemoryRouter>,
-    )
+    renderComposer(onCreated)
     fireEvent.click(screen.getByRole('button', { name: 'Open composer' }))
     const title = await screen.findByRole('textbox', { name: /标题/ })
     fireEvent.change(title, { target: { value: CREATED_TASK.title } })

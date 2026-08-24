@@ -73,10 +73,12 @@ test('Task brief Markdown previews, saves as source, and renders after reload', 
   await page.goto(`/tasks/${task.number}`)
   await switchIdentity(page, USERS.engineerC.id)
 
-  const context = page.getByRole('region', { name: '背景 / 问题' })
+  const brief = page.getByRole('region', { name: 'Task Brief' })
+  const context = brief.getByRole('region', { name: '背景 / 问题' })
   await expect(context.getByRole('heading', { name: 'Original context', level: 2 })).toBeVisible()
 
-  await context.getByRole('button', { name: '编辑背景 / 问题' }).click()
+  await brief.getByRole('button', { name: 'Task Brief 更多操作' }).click()
+  await page.getByRole('menuitem', { name: '编辑 Task Brief' }).click()
   await context.getByRole('textbox', { name: '背景 / 问题 Markdown' }).fill(
     '## Updated context\n\n| Check | Result |\n| --- | --- |\n| Browser | Passed |',
   )
@@ -88,7 +90,7 @@ test('Task brief Markdown previews, saves as source, and renders after reload', 
     (response) => response.url().endsWith(`/api/v1/tasks/${task.number}`)
       && response.request().method() === 'PATCH',
   )
-  await context.getByRole('button', { name: '保存背景 / 问题' }).click()
+  await brief.getByRole('button', { name: '保存 Task Brief' }).click()
   await patch
 
   await page.reload()

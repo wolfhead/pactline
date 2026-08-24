@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link2, XIcon } from 'lucide-react'
+import { Link2, MoreHorizontal, XIcon } from 'lucide-react'
 import AcceptanceChecklist from '@/components/projects/AcceptanceChecklist'
 import AttachmentSection from './AttachmentSection'
 import InlineEditable from './InlineEditable'
@@ -29,8 +29,31 @@ import { ProblemError } from '@/api/v1/client'
 import { useIdentity } from '@/identity'
 import { useBreakpoint } from '@/hooks/useBreakpoint'
 import type { Label, Task, TaskPatchBody, UserRef } from '@/task-types'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 const UNDO_WINDOW_MS = 6000
+
+function taskMarkdown(task: Task): string {
+  const sections = [
+    `# ${task.title}`,
+    `## 背景 / 问题\n\n${task.context}`,
+    `## 期望结果\n\n${task.expected_result}`,
+  ]
+  if (task.description.trim()) sections.push(`## 补充说明\n\n${task.description}`)
+  return sections.join('\n\n')
+}
+
+function copyText(value: string) {
+  navigator.clipboard?.writeText(value).catch(() => {
+    // Clipboard access is best-effort in insecure or permission-restricted contexts.
+  })
+}
 
 interface TaskDetailProps {
   number: number
@@ -353,23 +376,28 @@ export default function TaskDetail({
     <div className={variant === 'page'
       ? 'flex shrink-0 items-center justify-end gap-2'
       : 'flex w-full items-center justify-between gap-2'}>
-      {task.archived_at ? (
-        <button
-          type="button"
-          className="rounded-md border border-border-strong px-3 py-2 text-xs font-medium text-fg hover:bg-surface-subtle"
-          onClick={handleRestore}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label="任务更多操作"
+          className="flex size-8 items-center justify-center rounded-md text-fg-muted hover:bg-surface-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          恢复
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="rounded-md px-3 py-2 text-xs font-medium text-fg-muted hover:bg-surface-subtle hover:text-fg"
-          onClick={handleArchive}
-        >
-          归档
-        </button>
-      )}
+          <MoreHorizontal className="size-4" aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuItem onSelect={() => copyText(`${window.location.origin}/tasks/${task.number}`)}>
+            复制任务链接
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => copyText(taskMarkdown(task))}>
+            复制 Task Markdown
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {task.archived_at ? (
+            <DropdownMenuItem onSelect={handleRestore}>恢复任务</DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={handleArchive}>归档任务</DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {onClose && (
         <button
           type="button"
@@ -514,9 +542,7 @@ export default function TaskDetail({
       context={task.context}
       expectedResult={task.expected_result}
       description={task.description}
-      onContextCommit={(next) => patchOptimistic({ context: next }, { context: next })}
-      onExpectedResultCommit={(next) => patchOptimistic({ expected_result: next }, { expected_result: next })}
-      onDescriptionCommit={(next) => patchOptimistic({ description: next }, { description: next })}
+      onCommit={(next) => patchOptimistic(next, next)}
     />
   )
   const acceptance = (

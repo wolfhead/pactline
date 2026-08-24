@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import AppShell from './components/tasks/AppShell'
-import { TaskComposerProvider } from './components/tasks/TaskComposer'
+import { TaskComposerProvider, TaskCreatePage } from './components/tasks/TaskComposer'
 import TaskListPage from './pages/tasks/TaskListPage'
 import TaskPage from './pages/tasks/TaskPage'
 import AttachmentPreviewPage from './pages/tasks/AttachmentPreviewPage'
@@ -52,6 +52,7 @@ function ProtectedApplication() {
       <AppShell>
         <Routes>
           <Route path="/tasks" element={<TaskListPage />} />
+          <Route path="/tasks/new" element={<TaskCreatePage />} />
           <Route path="/tasks/:number" element={<TaskPage />} />
           <Route path="/projects" element={<ProjectListPage />} />
           <Route path="/projects/:number" element={<ProjectDetailPage />} />

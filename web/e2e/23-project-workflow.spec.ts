@@ -89,7 +89,8 @@ test('a long-lived Project plans and completes an evidence-backed Milestone', as
       && response.request().method() === 'POST',
   )
   await page.getByRole('main').getByRole('button', { name: '新建任务' }).click()
-  const taskComposer = page.getByRole('dialog', { name: '新建任务' })
+  await expect(page).toHaveURL(/\/tasks\/new\?project=/)
+  const taskComposer = page.getByRole('main')
   await taskComposer.getByRole('textbox', { name: /标题/ }).fill(taskTitle)
   await taskComposer.getByRole('textbox', { name: /背景 \/ 问题/ })
     .fill('The milestone needs a verifiable delivery task.')
@@ -97,9 +98,11 @@ test('a long-lived Project plans and completes an evidence-backed Milestone', as
     .fill('The task completes inside the selected milestone.')
   await taskComposer.getByRole('button', { name: '创建任务', exact: true }).click()
   const task = await (await taskResponse).json() as { id: string; number: number }
+  await expect(page).toHaveURL(new RegExp(`/tasks/${task.number}$`))
   await tasksApi.markTaskReady(USERS.sponsorA.id, task.number)
   const execution = await tasksApi.claimTaskStage(USERS.sponsorA.id, task.number)
 
+  await page.getByRole('link', { name: '返回任务集合' }).click()
   await page.getByRole('link', { name: '← 项目交付' }).click()
   await page.reload()
   const milestoneCard = page.getByRole('link', { name: /API ready/ })

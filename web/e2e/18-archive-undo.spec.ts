@@ -26,20 +26,26 @@ test('archiving offers an undo instead of a confirmation dialog, and undo restor
     void dialog.dismiss()
   })
 
-  await page.getByRole('button', { name: '归档', exact: true }).click()
+  await page.getByRole('button', { name: '任务更多操作' }).click()
+  await page.getByRole('menuitem', { name: '归档任务' }).click()
 
   expect(dialogSeen).toBe(false)
-  await expect(page.getByText('此任务已归档。')).toBeVisible()
+  await expect(page.getByText('此任务已归档，仍可查看完整内容。')).toBeVisible()
   const toast = page.getByRole('status').filter({ hasText: '已归档任务。' })
   await expect(toast).toContainText('已归档任务。')
-  await expect(page.getByRole('button', { name: '恢复', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '任务更多操作' }).click()
+  await expect(page.getByRole('menuitem', { name: '恢复任务' })).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await toast.getByRole('button', { name: '撤销', exact: true }).click()
 
-  await expect(page.getByText('此任务已归档。')).not.toBeVisible()
-  await expect(page.getByRole('button', { name: '归档', exact: true })).toBeVisible()
+  await expect(page.getByText('此任务已归档，仍可查看完整内容。')).not.toBeVisible()
+  await page.getByRole('button', { name: '任务更多操作' }).click()
+  await expect(page.getByRole('menuitem', { name: '归档任务' })).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await page.reload()
-  await expect(page.getByText('此任务已归档。')).not.toBeVisible()
-  await expect(page.getByRole('button', { name: '归档', exact: true })).toBeVisible()
+  await expect(page.getByText('此任务已归档，仍可查看完整内容。')).not.toBeVisible()
+  await page.getByRole('button', { name: '任务更多操作' }).click()
+  await expect(page.getByRole('menuitem', { name: '归档任务' })).toBeVisible()
 })

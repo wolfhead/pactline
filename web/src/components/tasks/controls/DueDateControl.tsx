@@ -46,13 +46,14 @@ function triggerLabel(value: string | null, emptyLabel: string): string {
  * cards. It deliberately avoids the browser-native date picker, whose
  * appearance and behavior vary by platform. */
 export default function DueDateControl({
-  value, onChange, ariaLabel, emptyLabel = '无截止', pickerLabel = '选择截止日期',
+  value, onChange, ariaLabel, emptyLabel = '无截止', pickerLabel = '选择截止日期', disabled,
 }: {
   value: string | null
   onChange: (next: string | null) => void
   ariaLabel: string
   emptyLabel?: string
   pickerLabel?: string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selected = parseDate(value)
@@ -78,6 +79,7 @@ export default function DueDateControl({
       <PopoverTrigger
         data-property-control
         aria-label={ariaLabel}
+        disabled={disabled}
         className={cn(CONTROL_TRIGGER_CLASS, !value && 'text-fg-muted')}
       >
         <span className={PROPERTY_ICON_SLOT_CLASS} aria-hidden="true">

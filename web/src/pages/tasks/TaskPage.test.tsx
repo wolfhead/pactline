@@ -9,6 +9,14 @@ import * as workflowApi from '@/api/task-workflow'
 import { ProblemError } from '@/api/v1/client'
 import type { Task } from '@/task-types'
 
+function openTaskMenu() {
+  fireEvent.pointerDown(screen.getByRole('button', { name: '任务更多操作' }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  })
+}
+
 vi.mock('@/api/tasks')
 vi.mock('@/api/projects')
 vi.mock('@/api/acceptance')
@@ -134,12 +142,15 @@ describe('TaskPage', () => {
     vi.mocked(tasksApi.restoreTask).mockResolvedValue(restored)
     renderPage()
 
-    fireEvent.click(await screen.findByRole('button', { name: '归档' }))
+    await screen.findByRole('button', { name: '任务更多操作' })
+    openTaskMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: '归档任务' }))
     expect(await screen.findByText('已归档任务。')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '撤销' }))
 
     await waitFor(() => expect(tasksApi.restoreTask).toHaveBeenCalledWith(TASK.number, archived.version))
-    expect(await screen.findByRole('button', { name: '归档' })).toBeVisible()
+    openTaskMenu()
+    expect(await screen.findByRole('menuitem', { name: '归档任务' })).toBeVisible()
   })
 
   it.each(['/tasks/1e2', '/tasks/0x8e', '/tasks/142.5', '/tasks/-142'])(
@@ -179,7 +190,8 @@ describe('TaskPage', () => {
 
     expect(await screen.findByText('此任务已归档，仍可查看完整内容。')).toBeVisible()
     expect(screen.getByText(TASK.context)).toBeVisible()
-    expect(screen.getByRole('button', { name: '恢复' })).toBeVisible()
+    openTaskMenu()
+    expect(screen.getByRole('menuitem', { name: '恢复任务' })).toBeVisible()
   })
 
   it('accepts only known in-app collection return paths', async () => {

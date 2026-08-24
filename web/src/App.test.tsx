@@ -25,6 +25,7 @@ vi.mock('./pages/tasks/TaskPage', () => ({
 vi.mock('./components/tasks/NavSidebar', () => ({ default: () => <nav>Navigation</nav> }))
 vi.mock('./components/tasks/TaskComposer', () => ({
   TaskComposerProvider: ({ children }: { children: React.ReactNode }) => children,
+  TaskCreatePage: () => <h1>New task page</h1>,
   useTaskComposer: () => ({ openTaskComposer: vi.fn() }),
 }))
 vi.mock('./pages/projects/ProjectDetailPage', async () => {

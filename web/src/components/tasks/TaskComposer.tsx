@@ -12,8 +12,17 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { AlertCircle, CheckCircle2, LoaderCircle, Paperclip, Upload, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  LoaderCircle,
+  Paperclip,
+  Upload,
+  UserRound,
+  X,
+} from 'lucide-react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   completeTaskAttachmentUploadVersioned,
   createTask,
@@ -21,16 +30,13 @@ import {
   uploadTaskAttachment,
 } from '@/api/tasks'
 import { getProject, listProjects, type Milestone, type Project } from '@/api/projects'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { listLabels } from '@/api/tasks'
+import AssigneeControl from './controls/AssigneeControl'
+import DueDateControl from './controls/DueDateControl'
+import LabelControl from './controls/LabelControl'
+import PriorityControl from './controls/PriorityControl'
 import { useIdentity } from '@/identity'
-import type { Task, TaskPriority } from '@/task-types'
+import type { Label, Task, TaskPriority } from '@/task-types'
 
 interface OpenTaskComposerOptions {
   projectNumber?: number
@@ -40,17 +46,13 @@ interface OpenTaskComposerOptions {
 
 interface TaskComposerContextValue {
   openTaskComposer: (options?: OpenTaskComposerOptions) => void
+  options: OpenTaskComposerOptions
+  returnTo: string
+  completeTaskCreation: (task: Task) => void
+  cancelTaskCreation: () => void
 }
 
 const TaskComposerContext = createContext<TaskComposerContextValue | null>(null)
-
-const PRIORITY_OPTIONS: Array<{ value: TaskPriority; label: string }> = [
-  { value: 'none', label: '无优先级' },
-  { value: 'low', label: '低' },
-  { value: 'medium', label: '中' },
-  { value: 'high', label: '高' },
-  { value: 'urgent', label: '紧急' },
-]
 
 const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
 const MAX_ATTACHMENTS = 100
@@ -66,14 +68,74 @@ interface StagedAttachment {
 
 export function TaskComposerProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
-  const { users, isReadOnly } = useIdentity()
-  const [open, setOpen] = useState(false)
+  const location = useLocation()
+  const { isReadOnly } = useIdentity()
   const [options, setOptions] = useState<OpenTaskComposerOptions>({})
+  const [returnTo, setReturnTo] = useState('/tasks')
+
+  const openTaskComposer = useCallback((next: OpenTaskComposerOptions = {}) => {
+    if (isReadOnly) return
+    setOptions(next)
+    const params = new URLSearchParams()
+    if (next.projectNumber) params.set('project', String(next.projectNumber))
+    if (next.milestoneID) params.set('milestone', next.milestoneID)
+    const source = `${location.pathname}${location.search}${location.hash}`
+    setReturnTo(source.startsWith('/tasks/new') ? '/tasks' : source)
+    navigate(`/tasks/new${params.size > 0 ? `?${params.toString()}` : ''}`)
+  }, [isReadOnly, location.hash, location.pathname, location.search, navigate])
+
+  const completeTaskCreation = useCallback((task: Task) => {
+    options.onCreated?.(task)
+    setOptions({})
+    navigate(`/tasks/${task.number}`, { state: { taskSource: returnTo } })
+  }, [navigate, options, returnTo])
+
+  const cancelTaskCreation = useCallback(() => {
+    setOptions({})
+    navigate(returnTo)
+  }, [navigate, returnTo])
+
+  const value = useMemo(() => ({
+    openTaskComposer,
+    options,
+    returnTo,
+    completeTaskCreation,
+    cancelTaskCreation,
+  }), [cancelTaskCreation, completeTaskCreation, openTaskComposer, options, returnTo])
+
+  return <TaskComposerContext.Provider value={value}>{children}</TaskComposerContext.Provider>
+}
+
+export function useTaskComposer(): TaskComposerContextValue {
+  const value = useContext(TaskComposerContext)
+  if (!value) {
+    throw new Error('useTaskComposer must be used within TaskComposerProvider')
+  }
+  return value
+}
+
+export function TaskCreatePage() {
+  const [searchParams] = useSearchParams()
+  const { users, isReadOnly } = useIdentity()
+  const {
+    options,
+    returnTo,
+    completeTaskCreation,
+    cancelTaskCreation,
+  } = useTaskComposer()
+  const requestedProject = options.projectNumber ?? Number(searchParams.get('project') ?? 0)
+  const requestedMilestone = options.milestoneID ?? searchParams.get('milestone') ?? ''
   const [projects, setProjects] = useState<Project[]>([])
   const [milestones, setMilestones] = useState<Milestone[]>([])
-  const [projectNumber, setProjectNumber] = useState(0)
-  const [milestoneID, setMilestoneID] = useState('')
-  const [loadingProjects, setLoadingProjects] = useState(false)
+  const [labels, setLabels] = useState<Label[]>([])
+  const [projectNumber, setProjectNumber] = useState(requestedProject)
+  const [milestoneID, setMilestoneID] = useState(requestedMilestone)
+  const [assigneeID, setAssigneeID] = useState<string | null>(null)
+  const [priority, setPriority] = useState<TaskPriority>('none')
+  const [startDate, setStartDate] = useState<string | null>(null)
+  const [dueDate, setDueDate] = useState<string | null>(null)
+  const [selectedLabels, setSelectedLabels] = useState<Label[]>([])
+  const [loadingProjects, setLoadingProjects] = useState(true)
   const [loadingMilestones, setLoadingMilestones] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -82,41 +144,6 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
   const [attachmentNotice, setAttachmentNotice] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const nextAttachmentID = useRef(1)
-  const reportedTaskNumber = useRef<number | null>(null)
-
-  const openTaskComposer = useCallback((next: OpenTaskComposerOptions = {}) => {
-    if (isReadOnly) return
-    setOptions(next)
-    setProjectNumber(next.projectNumber ?? 0)
-    setMilestoneID(next.milestoneID ?? '')
-    setError('')
-    setCreatedTask(null)
-    setStagedAttachments([])
-    setAttachmentNotice('')
-    nextAttachmentID.current = 1
-    reportedTaskNumber.current = null
-    setOpen(true)
-  }, [isReadOnly])
-
-  function reportCreated(task: Task, forceNavigate = false) {
-    if (reportedTaskNumber.current !== task.number) {
-      reportedTaskNumber.current = task.number
-      options.onCreated?.(task)
-    }
-    if (forceNavigate || !options.onCreated) navigate(`/tasks/${task.number}`)
-  }
-
-  function closeComposer() {
-    if (pending) return
-    if (createdTask) reportCreated(createdTask)
-    setOpen(false)
-  }
-
-  function openCreatedTask() {
-    if (!createdTask || pending) return
-    reportCreated(createdTask, true)
-    setOpen(false)
-  }
 
   function updateAttachment(id: number, patch: Partial<StagedAttachment>) {
     setStagedAttachments((current) => current.map((attachment) => (
@@ -137,9 +164,7 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
         invalid += 1
         continue
       }
-      valid.push({
-        id: nextAttachmentID.current++, file, status: 'ready',
-      })
+      valid.push({ id: nextAttachmentID.current++, file, status: 'ready' })
     }
     setStagedAttachments((current) => [...current, ...valid])
     if (invalid > 0 || rejected > 0) {
@@ -193,18 +218,17 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
     setLoadingProjects(true)
     listProjects()
-      .then((items) => {
+      .then((nextProjects) => {
         if (cancelled) return
-        setProjects(items)
+        setProjects(nextProjects)
         setProjectNumber((current) => {
-          if (items.some((project) => project.number === current)) return current
+          if (nextProjects.some((project) => project.number === current)) return current
           const remembered = Number(window.localStorage.getItem('task-create-project'))
-          if (items.some((project) => project.number === remembered)) return remembered
-          return items[0]?.number ?? 0
+          if (nextProjects.some((project) => project.number === remembered)) return remembered
+          return nextProjects[0]?.number ?? 0
         })
       })
       .catch((reason) => {
@@ -214,10 +238,22 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setLoadingProjects(false)
       })
     return () => { cancelled = true }
-  }, [open])
+  }, [])
 
   useEffect(() => {
-    if (!open || !projectNumber) {
+    let cancelled = false
+    listLabels()
+      .then((nextLabels) => {
+        if (!cancelled) setLabels(nextLabels)
+      })
+      .catch(() => {
+        if (!cancelled) setLabels([])
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!projectNumber) {
       setMilestones([])
       return
     }
@@ -244,7 +280,7 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setLoadingMilestones(false)
       })
     return () => { cancelled = true }
-  }, [open, projectNumber])
+  }, [projectNumber])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -254,35 +290,31 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
     try {
       if (createdTask) {
         const completedTask = await uploadAttachments(createdTask)
-        if (completedTask) {
-          reportCreated(completedTask)
-          setOpen(false)
-        }
+        if (completedTask) completeTaskCreation(completedTask)
         return
       }
       const data = new FormData(event.currentTarget)
-      const assigneeID = String(data.get('assignee_id') ?? '')
       const created = await createTask({
         title: String(data.get('title') ?? '').trim(),
         context: String(data.get('context') ?? '').trim(),
         expected_result: String(data.get('expected_result') ?? '').trim(),
+        description: String(data.get('description') ?? '').trim(),
         project_number: projectNumber,
         milestone_id: milestoneID || null,
-        assignee_id: assigneeID || null,
-        priority: String(data.get('priority') ?? 'none') as TaskPriority,
+        assignee_id: assigneeID,
+        priority,
+        start_date: startDate,
+        due_date: dueDate,
+        label_ids: selectedLabels.map((label) => label.id),
       })
       window.localStorage.setItem('task-create-project', String(projectNumber))
       setCreatedTask(created)
-      if (stagedAttachments.length > 0) {
-        const completedTask = await uploadAttachments(created)
-        if (completedTask) {
-          reportCreated(completedTask)
-          setOpen(false)
-        }
-      } else {
-        reportCreated(created)
-        setOpen(false)
+      if (stagedAttachments.length === 0) {
+        completeTaskCreation(created)
+        return
       }
+      const completedTask = await uploadAttachments(created)
+      if (completedTask) completeTaskCreation(completedTask)
     } catch (reason) {
       setError((reason as Error).message)
     } finally {
@@ -290,92 +322,102 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const value = useMemo(() => ({ openTaskComposer }), [openTaskComposer])
   const hasPendingAttachments = stagedAttachments.some(({ status }) => status !== 'uploaded')
+  const disabled = pending || createdTask !== null
+
+  if (isReadOnly) {
+    return (
+      <section role="alert" className="p-5 text-sm text-danger">
+        当前处于只读查看，无法创建任务。
+      </section>
+    )
+  }
 
   return (
-    <TaskComposerContext.Provider value={value}>
-      {children}
-      <Sheet open={open} onOpenChange={(next) => next ? setOpen(true) : closeComposer()}>
-        <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-[34rem]">
-          <SheetHeader className="border-b border-border px-5 py-5">
-            <SheetTitle>新建任务</SheetTitle>
-            <SheetDescription>
-              先说明为什么需要做，以及完成后应产生什么结果。验收标准可以稍后补充。
-            </SheetDescription>
-          </SheetHeader>
-          <form id="task-composer-form" onSubmit={submit} className="flex flex-1 flex-col gap-5 px-5 py-5">
-            <Field label="标题" required>
-              <input
-                name="title"
-                required
-                autoFocus
-                maxLength={500}
-                disabled={createdTask !== null}
-                placeholder="用一句简洁的行动描述概括任务"
-                className={inputClass}
-              />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="项目" required>
-                <select
-                  name="project_number"
+    <div className="min-h-0 min-w-0 flex-1 overflow-x-clip bg-surface">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface/95 px-3 py-2.5 backdrop-blur sm:px-5">
+        <Link
+          to={returnTo}
+          onClick={(event) => {
+            event.preventDefault()
+            if (!pending) cancelTaskCreation()
+          }}
+          className="inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-sm font-medium text-fg-muted hover:bg-surface-subtle hover:text-fg"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          返回任务集合
+        </Link>
+      </header>
+
+      <form
+        id="task-create-form"
+        onSubmit={(event) => void submit(event)}
+        data-task-page-canvas
+        className="mx-auto w-full min-w-0 max-w-[104rem] px-4 pb-12 pt-6 sm:px-6 lg:px-8"
+      >
+        <header className="min-w-0 border-b border-border pb-6">
+          <h1 className="sr-only">新建任务</h1>
+          <p className="text-xs font-medium text-fg-muted">新任务草稿 · 尚未创建</p>
+          <Field label="任务标题" required className="mt-4">
+            <input
+              name="title"
+              required
+              autoFocus
+              maxLength={500}
+              disabled={disabled}
+              placeholder="用一句简洁的行动描述概括任务"
+              className={`${inputClass} py-2.5 text-lg font-semibold sm:text-xl`}
+            />
+          </Field>
+        </header>
+
+        <div className="mt-7 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-10 2xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <main className="grid min-w-0 content-start gap-7">
+            <section
+              aria-labelledby="task-create-brief-title"
+              className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface"
+            >
+              <header className="flex min-w-0 items-start gap-3 border-b border-border bg-surface-subtle/60 px-4 py-3 sm:px-5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-accent">
+                  <UserRound className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 id="task-create-brief-title" className="text-sm font-semibold text-fg">Task Brief</h2>
+                  <p className="mt-0.5 text-xs leading-5 text-fg-muted">
+                    先说明为什么需要做，以及完成后应产生什么结果
+                  </p>
+                </div>
+              </header>
+              <div className="divide-y divide-border px-4 sm:px-5">
+                <BriefDraftField
+                  name="context"
+                  label="背景 / 问题"
                   required
-                  value={projectNumber || ''}
-                  disabled={createdTask !== null || loadingProjects || projects.length === 0}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    setProjectNumber(next)
-                    setMilestoneID('')
-                    setError('')
-                  }}
-                  className={inputClass}
-                >
-                  {projects.length === 0 && <option value="">暂无可用项目</option>}
-                  {projects.map((project) => (
-                    <option key={project.id} value={project.number}>{project.name}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="里程碑">
-                <select
-                  name="milestone_id"
-                  value={milestoneID}
-                  disabled={createdTask !== null || !projectNumber || loadingMilestones}
-                  onChange={(event) => setMilestoneID(event.target.value)}
-                  className={inputClass}
-                >
-                  <option value="">项目 Backlog</option>
-                  {milestones.map((milestone) => (
-                    <option key={milestone.id} value={milestone.id}>{milestone.name}</option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-            <Field label="背景 / 问题" required hint="说明当前情况、触发原因或需要解决的问题。">
-              <textarea
-                name="context"
-                required
-                rows={4}
-                disabled={createdTask !== null}
-                placeholder="为什么需要做这件事？当前遇到了什么问题？"
-                className={inputClass}
-              />
-            </Field>
-            <Field label="期望结果" required hint="描述完成后的可观察变化，不必在这里编写正式验收项。">
-              <textarea
-                name="expected_result"
-                required
-                rows={4}
-                disabled={createdTask !== null}
-                placeholder="完成后应该达到什么状态？"
-                className={inputClass}
-              />
-            </Field>
+                  disabled={disabled}
+                  placeholder="为什么需要做这件事？当前遇到了什么问题？"
+                  hint="说明当前情况、触发原因或需要解决的问题。支持 Markdown。"
+                />
+                <BriefDraftField
+                  name="expected_result"
+                  label="期望结果"
+                  required
+                  disabled={disabled}
+                  placeholder="完成后应该达到什么状态？"
+                  hint="描述完成后的可观察变化，不必在这里编写正式验收项。"
+                />
+                <BriefDraftField
+                  name="description"
+                  label="补充说明"
+                  disabled={disabled}
+                  placeholder="添加约束、参考链接或实施提示…"
+                />
+              </div>
+            </section>
+
             <AttachmentPicker
               attachments={stagedAttachments}
               notice={attachmentNotice}
-              disabled={pending || createdTask !== null}
+              disabled={disabled}
               busy={pending}
               inputRef={fileInputRef}
               onSelect={selectAttachments}
@@ -384,57 +426,149 @@ export function TaskComposerProvider({ children }: { children: ReactNode }) {
                 current.filter((attachment) => attachment.id !== id)
               ))}
             />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="负责人">
-                <select name="assignee_id" defaultValue="" disabled={createdTask !== null} className={inputClass}>
-                  <option value="">暂不分配</option>
-                  {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
-                </select>
-              </Field>
-              <Field label="优先级">
-                <select name="priority" defaultValue="none" disabled={createdTask !== null} className={inputClass}>
-                  {PRIORITY_OPTIONS.map((priority) => (
-                    <option key={priority.value} value={priority.value}>{priority.label}</option>
-                  ))}
-                </select>
-              </Field>
-            </div>
+
             {error && <p role="alert" className="text-sm text-danger">创建失败：{error}</p>}
-          </form>
-          <SheetFooter className="flex-row justify-end border-t border-border px-5 py-4">
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => createdTask ? openCreatedTask() : closeComposer()}
-              className="rounded-md border border-border-strong px-4 py-2 text-sm disabled:opacity-50"
-            >
-              {createdTask ? '打开任务' : '取消'}
-            </button>
-            <button
-              type="submit"
-              form="task-composer-form"
-              disabled={pending || loadingProjects || projects.length === 0}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:cursor-wait disabled:opacity-50"
-            >
-              {pending
-                ? (createdTask ? '正在上传附件…' : '正在创建…')
-                : (createdTask
-                    ? (hasPendingAttachments ? '重试上传' : '完成')
-                    : '创建任务')}
-            </button>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
-    </TaskComposerContext.Provider>
+
+            <footer className="flex flex-wrap justify-end gap-2 border-t border-border py-4">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => createdTask ? completeTaskCreation(createdTask) : cancelTaskCreation()}
+                className="rounded-md border border-border-strong px-4 py-2 text-sm font-medium text-fg hover:bg-surface-subtle disabled:opacity-50"
+              >
+                {createdTask ? '打开任务' : '取消'}
+              </button>
+              <button
+                type="submit"
+                disabled={pending || loadingProjects || projects.length === 0}
+                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg shadow-[0_4px_12px_rgb(37_99_235/0.18)] hover:bg-accent/90 disabled:cursor-wait disabled:opacity-50"
+              >
+                {pending
+                  ? (createdTask ? '正在上传附件…' : '正在创建…')
+                  : (createdTask && hasPendingAttachments ? '重试上传' : '创建任务')}
+              </button>
+            </footer>
+          </main>
+
+          <aside aria-label="新任务属性" className="min-w-0 lg:sticky lg:top-20 lg:self-start lg:border-l lg:border-border lg:pl-6">
+            <h2 className="mb-3 text-sm font-semibold text-fg">属性</h2>
+            <div className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 [&_[data-property-control]]:h-auto [&_[data-property-control]]:min-h-8 [&_[data-property-control]]:min-w-0 [&_[data-property-control]]:max-w-full [&_[data-property-control]]:justify-start [&_[data-property-control]]:whitespace-normal [&_[data-property-control]]:text-left [&_[data-property-control]]:text-sm">
+              <PropertyLabel>项目</PropertyLabel>
+              <select
+                aria-label="项目"
+                value={projectNumber || ''}
+                disabled={disabled || loadingProjects || projects.length === 0}
+                onChange={(event) => {
+                  setProjectNumber(Number(event.target.value))
+                  setMilestoneID('')
+                  setError('')
+                }}
+                className={propertySelectClass}
+              >
+                {projects.length === 0 && <option value="">暂无可用项目</option>}
+                {projects.map((project) => (
+                  <option key={project.id} value={project.number}>#{project.number} {project.name}</option>
+                ))}
+              </select>
+
+              <PropertyLabel>里程碑</PropertyLabel>
+              <select
+                aria-label="里程碑"
+                value={milestoneID}
+                disabled={disabled || !projectNumber || loadingMilestones}
+                onChange={(event) => setMilestoneID(event.target.value)}
+                className={propertySelectClass}
+              >
+                <option value="">项目 Backlog</option>
+                {milestones.map((milestone) => (
+                  <option key={milestone.id} value={milestone.id}>{milestone.name}</option>
+                ))}
+              </select>
+
+              <PropertyLabel>负责人</PropertyLabel>
+              <AssigneeControl
+                value={assigneeID}
+                users={users}
+                onChange={setAssigneeID}
+                ariaLabel="负责人"
+                disabled={disabled}
+              />
+
+              <PropertyLabel>优先级</PropertyLabel>
+              <PriorityControl
+                value={priority}
+                onChange={setPriority}
+                ariaLabel="优先级"
+                disabled={disabled}
+              />
+
+              <PropertyLabel>开始日期</PropertyLabel>
+              <DueDateControl
+                value={startDate}
+                onChange={setStartDate}
+                ariaLabel="开始日期"
+                emptyLabel="无开始"
+                pickerLabel="选择开始日期"
+                disabled={disabled}
+              />
+
+              <PropertyLabel>截止日期</PropertyLabel>
+              <DueDateControl value={dueDate} onChange={setDueDate} ariaLabel="截止日期" disabled={disabled} />
+
+              <PropertyLabel>标签</PropertyLabel>
+              <LabelControl
+                value={selectedLabels}
+                all={labels}
+                onChange={(nextIDs) => setSelectedLabels(labels.filter((label) => nextIDs.includes(label.id)))}
+                ariaLabel="标签"
+                disabled={disabled}
+              />
+            </div>
+            <section className="mt-6 border-t border-border pt-5" aria-labelledby="create-outcome-title">
+              <h3 id="create-outcome-title" className="text-sm font-semibold text-fg">创建后</h3>
+              <p className="mt-1 text-xs leading-5 text-fg-muted">
+                任务进入项目 Backlog；可继续补充验收标准并开放执行 Claim。
+              </p>
+            </section>
+          </aside>
+        </div>
+      </form>
+    </div>
   )
 }
 
-export function useTaskComposer(): TaskComposerContextValue {
-  const value = useContext(TaskComposerContext)
-  if (!value) {
-    throw new Error('useTaskComposer must be used within TaskComposerProvider')
-  }
-  return value
+function BriefDraftField({
+  name,
+  label,
+  required,
+  disabled,
+  placeholder,
+  hint,
+}: {
+  name: string
+  label: string
+  required?: boolean
+  disabled: boolean
+  placeholder: string
+  hint?: string
+}) {
+  return (
+    <Field label={label} required={required} className="py-5">
+      <textarea
+        name={name}
+        required={required}
+        rows={4}
+        disabled={disabled}
+        placeholder={placeholder}
+        className={`${inputClass} min-h-28 resize-y leading-6`}
+      />
+      {hint && <span className="text-xs font-normal text-fg-muted">{hint}</span>}
+    </Field>
+  )
+}
+
+function PropertyLabel({ children }: { children: ReactNode }) {
+  return <span className="text-sm text-fg-muted">{children}</span>
 }
 
 function AttachmentPicker({
@@ -557,15 +691,17 @@ function Field({
   label,
   required,
   hint,
+  className,
   children,
 }: {
   label: string
   required?: boolean
   hint?: string
+  className?: string
   children: ReactNode
 }) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium">
+    <label className={`flex flex-col gap-1.5 text-sm font-medium ${className ?? ''}`}>
       <span>
         {label}
         {required && <span className="ml-1 text-danger" aria-hidden="true">*</span>}
@@ -577,3 +713,4 @@ function Field({
 }
 
 const inputClass = 'w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm outline-none placeholder:text-fg-muted focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50'
+const propertySelectClass = 'min-h-8 min-w-0 max-w-full rounded-md border border-transparent bg-transparent px-2 text-sm text-fg outline-none hover:bg-surface-subtle focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50'

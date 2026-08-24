@@ -14,12 +14,13 @@ import { cn } from '@/lib/utils'
  * a caller sending only the just-toggled id would silently drop every other
  * selected label. */
 export default function LabelControl({
-  value, all, onChange, ariaLabel,
+  value, all, onChange, ariaLabel, disabled,
 }: {
   value: Label[]
   all: Label[]
   onChange: (nextIds: string[]) => void
   ariaLabel: string
+  disabled?: boolean
 }) {
   function toggle(id: string) {
     const current = value.map((l) => l.id)
@@ -32,6 +33,7 @@ export default function LabelControl({
       <PopoverTrigger
         data-property-control
         aria-label={ariaLabel}
+        disabled={disabled}
         className={cn(CONTROL_TRIGGER_CLASS, value.length === 0 && 'text-fg-muted')}
       >
         <span className={PROPERTY_ICON_SLOT_CLASS} aria-hidden="true" />

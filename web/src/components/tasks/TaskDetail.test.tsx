@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import TaskDetail from './TaskDetail'
+
+function openMenu(trigger: HTMLElement) {
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+}
 import * as acceptanceApi from '@/api/acceptance'
 import * as tasksApi from '@/api/tasks'
 import * as projectsApi from '@/api/projects'
@@ -99,7 +103,7 @@ describe('TaskDetail', () => {
     expect(screen.getByLabelText('里程碑')).toBeVisible()
   })
 
-  it('renders Task brief fields as Markdown with explicit editing controls', async () => {
+  it('renders Task brief fields as Markdown with one object-owned action menu', async () => {
     vi.mocked(tasksApi.getTask).mockResolvedValue({
       ...TASK,
       context: '## Incident context\n\n- Reproduced in staging',
@@ -111,11 +115,13 @@ describe('TaskDetail', () => {
     expect(await screen.findByRole('heading', { name: 'Incident context', level: 2 })).toBeVisible()
     expect(screen.getByText('Reproduced in staging').closest('li')).not.toBeNull()
     expect(screen.getByText('Stable').closest('strong')).not.toBeNull()
-    expect(screen.getByRole('button', { name: '编辑背景 / 问题' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '编辑期望结果' })).toBeVisible()
+    const brief = screen.getByRole('region', { name: 'Task Brief' })
+    openMenu(within(brief).getByRole('button', { name: 'Task Brief 更多操作' }))
+    expect(screen.getByRole('menuitem', { name: '编辑 Task Brief' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '编辑背景 / 问题' })).not.toBeInTheDocument()
   })
 
-  it('presents one authored Task Brief while saving and cancelling each source field independently', async () => {
+  it('presents one authored Task Brief while saving and cancelling all source fields together', async () => {
     const datedTask = {
       ...TASK,
       created_at: '2026-08-20T08:00:00Z',
@@ -138,7 +144,8 @@ describe('TaskDetail', () => {
     expect(within(brief).getByRole('region', { name: '期望结果' })).toBeVisible()
     expect(within(brief).getByRole('region', { name: '补充说明' })).toBeVisible()
 
-    fireEvent.click(within(brief).getByRole('button', { name: '编辑背景 / 问题' }))
+    openMenu(within(brief).getByRole('button', { name: 'Task Brief 更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑 Task Brief' }))
     fireEvent.change(within(brief).getByRole('textbox', { name: '背景 / 问题 Markdown' }), {
       target: { value: 'A draft that should be cancelled' },
     })
@@ -146,26 +153,23 @@ describe('TaskDetail', () => {
     expect(within(brief).getByText(TASK.context)).toBeVisible()
     expect(tasksApi.updateTask).not.toHaveBeenCalled()
 
-    fireEvent.click(within(brief).getByRole('button', { name: '编辑期望结果' }))
+    openMenu(within(brief).getByRole('button', { name: 'Task Brief 更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑 Task Brief' }))
     fireEvent.change(within(brief).getByRole('textbox', { name: '期望结果 Markdown' }), {
-      target: { value: 'A separately saved expected result' },
+      target: { value: 'A jointly saved expected result' },
     })
-    fireEvent.click(within(brief).getByRole('button', { name: '保存期望结果' }))
-    await waitFor(() => expect(tasksApi.updateTask).toHaveBeenCalledWith(
-      TASK.number,
-      TASK.version,
-      { expected_result: 'A separately saved expected result' },
-    ))
-
-    fireEvent.click(within(brief).getByRole('button', { name: '编辑补充说明' }))
     fireEvent.change(within(brief).getByRole('textbox', { name: '补充说明 Markdown' }), {
       target: { value: '' },
     })
-    fireEvent.click(within(brief).getByRole('button', { name: '保存补充说明' }))
+    fireEvent.click(within(brief).getByRole('button', { name: '保存 Task Brief' }))
     await waitFor(() => expect(tasksApi.updateTask).toHaveBeenCalledWith(
       TASK.number,
-      datedTask.version + 1,
-      { description: '' },
+      TASK.version,
+      {
+        context: TASK.context,
+        expected_result: 'A jointly saved expected result',
+        description: '',
+      },
     ))
     expect(within(brief).getByText('暂无补充说明。')).toBeVisible()
   })
@@ -177,11 +181,12 @@ describe('TaskDetail', () => {
 
     renderDetail()
     const brief = await screen.findByRole('region', { name: 'Task Brief' })
-    fireEvent.click(within(brief).getByRole('button', { name: '编辑背景 / 问题' }))
+    openMenu(within(brief).getByRole('button', { name: 'Task Brief 更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑 Task Brief' }))
     fireEvent.change(within(brief).getByRole('textbox', { name: '背景 / 问题 Markdown' }), {
       target: { value: 'Forbidden context' },
     })
-    fireEvent.click(within(brief).getByRole('button', { name: '保存背景 / 问题' }))
+    fireEvent.click(within(brief).getByRole('button', { name: '保存 Task Brief' }))
     expect(await screen.findByText('更新失败：没有权限编辑任务，已恢复原状态')).toBeVisible()
     expect(within(brief).getByText(TASK.context)).toBeVisible()
 
@@ -190,11 +195,12 @@ describe('TaskDetail', () => {
       new ProblemError(409, 'VERSION_CONFLICT', 'request-conflict', latest.version),
     )
     vi.mocked(tasksApi.getTask).mockResolvedValueOnce(latest)
-    fireEvent.click(within(brief).getByRole('button', { name: '编辑期望结果' }))
+    openMenu(within(brief).getByRole('button', { name: 'Task Brief 更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑 Task Brief' }))
     fireEvent.change(within(brief).getByRole('textbox', { name: '期望结果 Markdown' }), {
       target: { value: 'Conflicting result' },
     })
-    fireEvent.click(within(brief).getByRole('button', { name: '保存期望结果' }))
+    fireEvent.click(within(brief).getByRole('button', { name: '保存 Task Brief' }))
 
     expect(await screen.findByText('内容已被其他用户或 Agent 更新，已加载最新版本。')).toBeVisible()
     expect(within(brief).getByText('Context saved by another editor')).toBeVisible()

@@ -6,6 +6,10 @@ import * as workflowApi from '@/api/task-workflow'
 import type { TaskThread, TaskThreadItem } from '@/task-types'
 import TaskThreads from './TaskThreads'
 
+function openMenu(trigger: HTMLElement) {
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+}
+
 vi.mock('@/api/projects')
 vi.mock('@/api/tasks')
 vi.mock('@/api/task-workflow')
@@ -152,7 +156,8 @@ describe('TaskThreads', () => {
 
     const original = await screen.findByText('Original message')
     const article = original.closest('article')!
-    fireEvent.click(within(article).getByRole('button', { name: '编辑' }))
+    openMenu(within(article).getByRole('button', { name: '时间线条目更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑' }))
     fireEvent.change(screen.getByRole('textbox', { name: '编辑消息' }), { target: { value: 'Edited message' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(workflowApi.updateThreadMessage).toHaveBeenCalledWith(
@@ -161,7 +166,9 @@ describe('TaskThreads', () => {
     ))
     expect(await screen.findByText('Edited message')).toBeVisible()
 
-    fireEvent.click(within(screen.getByText('Edited message').closest('article')!).getByRole('button', { name: '删除' }))
+    const editedArticle = screen.getByText('Edited message').closest('article')!
+    openMenu(within(editedArticle).getByRole('button', { name: '时间线条目更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除' }))
     await waitFor(() => expect(workflowApi.deleteThreadMessage).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'message-owned', version: 2 }),
     ))
@@ -181,8 +188,11 @@ describe('TaskThreads', () => {
     fireEvent.click(screen.getByRole('tab', { name: '已解决 · 依赖 2' }))
     const resolvedMessage = await screen.findByText('Resolved Issue message')
     const resolvedArticle = resolvedMessage.closest('article')!
-    expect(within(resolvedArticle).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-    expect(within(resolvedArticle).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    openMenu(within(resolvedArticle).getByRole('button', { name: '时间线条目更多操作' }))
+    expect(screen.getByRole('menuitem', { name: '复制链接' })).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: '编辑' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '删除' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '引用回复' })).not.toBeInTheDocument()
     expect(within(resolvedArticle).queryByRole('button', { name: '回复' })).not.toBeInTheDocument()
     expect(await screen.findByText('Issue 已解决，内容保持不可变；结论已合并到 Main Thread。')).toBeVisible()
     expect(screen.queryByRole('textbox', { name: '向当前 Thread 发送消息' })).not.toBeInTheDocument()
@@ -231,7 +241,8 @@ describe('TaskThreads', () => {
     )
 
     const originalArticle = screen.getByText('Original message').closest('article')!
-    fireEvent.click(within(originalArticle).getByRole('button', { name: '编辑' }))
+    openMenu(within(originalArticle).getByRole('button', { name: '时间线条目更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑' }))
     const editComposer = screen.getByRole('textbox', { name: '编辑消息' })
     fireEvent.change(editComposer, { target: { value: 'Edited after retry' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -242,10 +253,12 @@ describe('TaskThreads', () => {
     expect(screen.getByText('Edited after retry')).toBeVisible()
 
     const editedArticle = screen.getByText('Edited after retry').closest('article')!
-    fireEvent.click(within(editedArticle).getByRole('button', { name: '删除' }))
+    openMenu(within(editedArticle).getByRole('button', { name: '时间线条目更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('删除失败：delete unavailable')
     expect(screen.getByText('Edited after retry')).toBeVisible()
-    fireEvent.click(within(editedArticle).getByRole('button', { name: '删除' }))
+    openMenu(within(editedArticle).getByRole('button', { name: '时间线条目更多操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除' }))
     expect(await screen.findByText('消息已删除')).toBeVisible()
 
     expect(workflowApi.createThreadMessage).toHaveBeenCalledTimes(2)

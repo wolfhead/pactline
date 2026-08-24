@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Bot, CheckCircle2, RefreshCw, Send, UserRound } from 'lucide-react'
+import { Bot, CheckCircle2, MoreHorizontal, RefreshCw, Send, UserRound } from 'lucide-react'
 import { listActivity } from '@/api/tasks'
 import {
   createThreadMessage,
@@ -14,9 +14,22 @@ import MarkdownContent from '@/components/markdown/MarkdownContent'
 import { useIdentity } from '@/identity'
 import type { Activity, TaskThread, TaskThreadItem } from '@/task-types'
 import { buildTaskTimeline, type TaskTimelineItem } from './task-timeline'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 function reasonMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason)
+}
+
+function copyText(value: string) {
+  navigator.clipboard?.writeText(value).catch(() => {
+    // Clipboard access is best-effort in insecure or permission-restricted contexts.
+  })
 }
 
 export default function TaskThreads({
@@ -338,6 +351,10 @@ export default function TaskThreads({
             const compact = timelineItem.kind === 'system_event' || timelineItem.kind === 'task_change'
             const ordinaryComment = timelineItem.kind === 'message'
             const fleetRecord = ['progress', 'handoff', 'work_submission', 'execution_completed'].includes(timelineItem.kind)
+            const canReply = Boolean(item && item.kind !== 'system_event' && !item.deleted_at && canPost)
+            const showActions = Boolean(
+              item && item.kind !== 'system_event' && !item.deleted_at && editingID !== item.id,
+            )
             const surfaceClass = compact
               ? 'px-1 py-1.5'
               : ordinaryComment
@@ -348,8 +365,9 @@ export default function TaskThreads({
             return (
               <li key={timelineItem.id}>
                 <article
+                  id={item ? `thread-item-${item.id}` : undefined}
                   data-timeline-kind={timelineItem.kind}
-                  className={`relative grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 ${compact ? 'py-0.5' : ''}`}
+                  className={`relative grid scroll-mt-24 grid-cols-[1.75rem_minmax(0,1fr)] gap-2 ${compact ? 'py-0.5' : ''}`}
                 >
                   <span className={`z-10 flex size-7 items-center justify-center rounded-full ${
                     timelineItem.actor.type === 'agent'
@@ -364,7 +382,7 @@ export default function TaskThreads({
                     data-timeline-surface={compact ? 'compact' : ordinaryComment ? 'comment' : fleetRecord ? 'fleet-record' : 'record'}
                     className={`min-w-0 ${surfaceClass}`}
                   >
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="text-xs font-medium text-fg">{timelineItem.actor.label}</span>
                       <span className={`text-[11px] ${timelineItem.kind === 'task_change' ? 'text-fg-muted' : 'text-accent'}`}>
                         {timelineItem.kindLabel}
@@ -372,6 +390,43 @@ export default function TaskThreads({
                       <time dateTime={timelineItem.occurredAt} className="text-[11px] text-fg-subtle">
                         {new Date(timelineItem.occurredAt).toLocaleString()}
                       </time>
+                      {showActions && item && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            aria-label="时间线条目更多操作"
+                            className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-surface-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <MoreHorizontal className="size-4" aria-hidden="true" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-40">
+                            <DropdownMenuItem onSelect={() => copyText(`${window.location.origin}/tasks/${taskNumber}#thread-item-${item.id}`)}>
+                              复制链接
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={!item.body}
+                              onSelect={() => copyText(item.body ?? '')}
+                            >
+                              复制 Markdown
+                            </DropdownMenuItem>
+                            {canReply && (
+                              <DropdownMenuItem onSelect={() => { setReplyToID(item.id); setComposerKind('message') }}>
+                                引用回复
+                              </DropdownMenuItem>
+                            )}
+                            {ownedMessage && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onSelect={() => { setEditingID(item.id); setEditingBody(item.body ?? '') }}>
+                                  编辑
+                                </DropdownMenuItem>
+                                <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => void remove(item)}>
+                                  删除
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
                     </div>
                     {renderTimelineBody(timelineItem)}
                     {item?.reply_to_item_id && (
@@ -379,13 +434,7 @@ export default function TaskThreads({
                         回复 {items.find((candidate) => candidate.id === item.reply_to_item_id)?.body?.slice(0, 60) || '较早的消息'}
                       </p>
                     )}
-                    {ownedMessage && editingID !== item.id && (
-                      <div className="mt-1 flex gap-2">
-                        <button type="button" onClick={() => { setEditingID(item.id); setEditingBody(item.body ?? '') }} className="text-xs text-fg-muted hover:text-fg">编辑</button>
-                        <button type="button" disabled={busy} onClick={() => void remove(item)} className="text-xs text-fg-muted hover:text-danger">删除</button>
-                      </div>
-                    )}
-                    {item && item.kind !== 'system_event' && !item.deleted_at && canPost && (
+                    {canReply && item && (
                       <button
                         type="button"
                         onClick={() => { setReplyToID(item.id); setComposerKind('message') }}
