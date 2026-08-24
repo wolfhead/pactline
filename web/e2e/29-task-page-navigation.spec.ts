@@ -250,6 +250,12 @@ test('standalone Task navigation preserves all three collection sources and resp
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('heading', { name: TASK.title, exact: true, level: 1 })).toBeVisible()
+  const visibleTitle = page.getByRole('textbox', { name: '任务标题' })
+  await expect(visibleTitle).toBeVisible()
+  expect(await visibleTitle.evaluate((element) => {
+    const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
+    return element.clientHeight >= lineHeight * 1.5 && element.scrollWidth <= element.clientWidth
+  })).toBe(true)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(await page.locator('[data-task-brief]').evaluate((brief) => {

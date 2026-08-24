@@ -600,7 +600,8 @@ export default function TaskDetail({
               value={task.title}
               onCommit={(next) => patchOptimistic({ title: next }, { title: next })}
               ariaLabel="任务标题"
-              className="min-w-0 flex-1 text-2xl font-semibold leading-tight tracking-tight text-fg sm:text-3xl"
+              wrap
+              className="min-w-0 flex-1 text-xl font-semibold leading-tight tracking-tight text-fg sm:text-3xl"
             />
             {actionControls}
           </div>

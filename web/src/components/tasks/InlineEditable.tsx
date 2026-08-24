@@ -18,6 +18,7 @@ interface InlineEditableProps {
   value: string
   onCommit: (next: string) => void
   multiline?: boolean
+  wrap?: boolean
   placeholder?: string
   ariaLabel: string
   className?: string
@@ -35,6 +36,7 @@ export default function InlineEditable({
   value,
   onCommit,
   multiline = false,
+  wrap = false,
   placeholder,
   ariaLabel,
   className,
@@ -87,6 +89,22 @@ export default function InlineEditable({
       e.preventDefault()
       e.currentTarget.blur()
     }
+  }
+
+  if (wrap) {
+    return (
+      <textarea
+        className={cn(FIELD_CLASS, '[field-sizing:content] resize-none overflow-hidden', className)}
+        value={draft}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        aria-multiline="false"
+        rows={1}
+        onChange={(e) => setDraft(e.target.value.replace(/\s*\n+\s*/g, ' '))}
+        onBlur={commitIfChanged}
+        onKeyDown={handleKeyDown}
+      />
+    )
   }
 
   if (multiline) {

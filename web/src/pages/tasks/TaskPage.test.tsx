@@ -73,7 +73,7 @@ describe('TaskPage', () => {
     const { container } = renderPage()
 
     expect(screen.getByRole('status')).toHaveTextContent('正在加载任务')
-    expect(await screen.findByText(TASK.title)).toBeVisible()
+    expect(await screen.findByRole('textbox', { name: '任务标题' })).toHaveValue(TASK.title)
     expect(tasksApi.getTask).toHaveBeenCalledWith(142)
     expect(tasksApi.listTasks).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
