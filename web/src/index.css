@@ -212,3 +212,59 @@
   --color-priority-high: #c2410c;
   --color-priority-urgent: #b4232c;
 }
+
+/* Task Briefs and authored comments are documents, not compact metadata.
+ * Their shared measure and rhythm stay local to Task Detail so dense lists,
+ * system events, and small Markdown previews keep their existing profile. */
+[data-markdown-document] .markdown-body {
+  max-width: 72ch;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+[data-markdown-document] .markdown-body h1,
+[data-markdown-document] .markdown-body h2,
+[data-markdown-document] .markdown-body h3,
+[data-markdown-document] .markdown-body h4 {
+  scroll-margin-top: 5rem;
+  letter-spacing: -0.012em;
+}
+
+[data-markdown-document] .markdown-body h1 {
+  margin-top: 1.7em;
+  font-size: 1.7em;
+}
+
+[data-markdown-document] .markdown-body h2 {
+  margin-top: 1.55em;
+  font-size: 1.38em;
+}
+
+[data-markdown-document] .markdown-body h3 {
+  margin-top: 1.4em;
+  font-size: 1.14em;
+}
+
+[data-markdown-document] .markdown-body p,
+[data-markdown-document] .markdown-body blockquote,
+[data-markdown-document] .markdown-body ul,
+[data-markdown-document] .markdown-body ol,
+[data-markdown-document] .markdown-body .markdown-body__table-scroll,
+[data-markdown-document] .markdown-body .markdown-body__code-scroll {
+  margin-bottom: 1em;
+}
+
+[data-markdown-document] .markdown-body blockquote {
+  padding: 0.25em 0 0.25em 1em;
+  border-left-color: var(--color-secondary);
+  background: color-mix(in srgb, var(--color-secondary-subtle) 45%, transparent);
+}
+
+[data-markdown-document] .markdown-body a {
+  overflow-wrap: anywhere;
+}
+
+[data-markdown-document] .markdown-body__table-scroll,
+[data-markdown-document] .markdown-body__code-scroll {
+  overscroll-behavior-inline: contain;
+}

@@ -15,7 +15,7 @@ export default function TaskPage() {
   const taskSource = taskSourceFromState(location.state)
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-surface">
+    <div className="min-h-0 min-w-0 flex-1 overflow-x-clip bg-surface">
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 px-3 py-2.5 backdrop-blur sm:px-5">
         <Link
           to={taskSource}

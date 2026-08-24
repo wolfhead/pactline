@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link2, XIcon } from 'lucide-react'
-import MarkdownEditableField from '@/components/markdown/MarkdownEditableField'
 import AcceptanceChecklist from '@/components/projects/AcceptanceChecklist'
 import AttachmentSection from './AttachmentSection'
 import InlineEditable from './InlineEditable'
@@ -14,6 +13,7 @@ import TaskThreads from './TaskThreads'
 import TaskWorkflowPanel from './TaskWorkflowPanel'
 import TaskCodeChanges from './TaskCodeChanges'
 import PhaseBadge from './PhaseBadge'
+import TaskBrief from './TaskBrief'
 import { archiveTask, getTask, listLabels, restoreTask, updateTask } from '@/api/tasks'
 import {
   checkTaskCriterionThroughClaim,
@@ -27,6 +27,7 @@ import {
 import { listTaskStageClaims } from '@/api/task-workflow'
 import { ProblemError } from '@/api/v1/client'
 import { useIdentity } from '@/identity'
+import { useBreakpoint } from '@/hooks/useBreakpoint'
 import type { Label, Task, TaskPatchBody, UserRef } from '@/task-types'
 
 const UNDO_WINDOW_MS = 6000
@@ -72,6 +73,7 @@ export default function TaskDetail({
   variant = 'inspector',
 }: TaskDetailProps) {
   const { me } = useIdentity()
+  const breakpoint = useBreakpoint()
   const TaskHeading = `h${headingLevel}` as const
 
   const [task, setTask] = useState<Task | null>(null)
@@ -505,28 +507,17 @@ export default function TaskDetail({
     />
   )
   const brief = (
-    <section data-task-brief aria-label="任务说明" className="flex min-w-0 flex-col gap-6">
-      <MarkdownEditableField
-        label="背景 / 问题"
-        value={task.context}
-        onCommit={(next) => patchOptimistic({ context: next }, { context: next })}
-        placeholder="补充为什么需要做，以及当前遇到的问题…"
-        required
-      />
-      <MarkdownEditableField
-        label="期望结果"
-        value={task.expected_result}
-        onCommit={(next) => patchOptimistic({ expected_result: next }, { expected_result: next })}
-        placeholder="补充完成后应该达到的状态…"
-        required
-      />
-      <MarkdownEditableField
-        label="补充说明"
-        value={task.description}
-        onCommit={(next) => patchOptimistic({ description: next }, { description: next })}
-        placeholder="可选：补充约束、参考资料或实现提示…"
-      />
-    </section>
+    <TaskBrief
+      creator={task.creator}
+      createdAt={task.created_at}
+      updatedAt={task.updated_at}
+      context={task.context}
+      expectedResult={task.expected_result}
+      description={task.description}
+      onContextCommit={(next) => patchOptimistic({ context: next }, { context: next })}
+      onExpectedResultCommit={(next) => patchOptimistic({ expected_result: next }, { expected_result: next })}
+      onDescriptionCommit={(next) => patchOptimistic({ description: next }, { description: next })}
+    />
   )
   const acceptance = (
     <div data-task-acceptance>
@@ -560,6 +551,41 @@ export default function TaskDetail({
   )
 
   if (variant === 'page') {
+    const mainContent = (
+      <section role="region" aria-label="任务正文" className="grid min-w-0 max-w-[75ch] content-start gap-8">
+        {brief}
+        <section data-task-acceptance-section aria-label="任务验收" className="min-w-0 border-t border-border pt-6">
+          {acceptance}
+        </section>
+        <section data-task-attachments-section aria-label="任务附件" className="min-w-0 border-t border-border pt-6">
+          {attachments}
+        </section>
+        <section data-task-thread-section aria-label="任务协作记录" className="min-w-0 border-t border-border pt-6">
+          {threads}
+        </section>
+      </section>
+    )
+    const propertySection = (
+      <section data-task-properties-section aria-labelledby="task-properties-title" className="min-w-0">
+        <h2 id="task-properties-title" className="mb-3 text-sm font-semibold text-fg">属性</h2>
+        {properties}
+      </section>
+    )
+    const supportingSections = (
+      <>
+        <section aria-label="当前工作" className="min-w-0 border-t border-border pt-5">
+          {workflow}
+        </section>
+        <section aria-label="代码交付" className="min-w-0">
+          {codeChanges}
+        </section>
+        <section aria-label="任务关系" className="min-w-0 border-t border-border pt-5">
+          {relations}
+        </section>
+      </>
+    )
+    const desktopLayout = breakpoint === 'lg' || breakpoint === 'xl'
+
     return (
       <article className="min-w-0 px-4 pb-12 pt-6 sm:px-6 lg:px-8">
         <header role="region" aria-label="任务页标题" className="min-w-0 border-b border-border pb-6">
@@ -574,7 +600,8 @@ export default function TaskDetail({
               value={task.title}
               onCommit={(next) => patchOptimistic({ title: next }, { title: next })}
               ariaLabel="任务标题"
-              className="min-w-0 flex-1 text-2xl font-semibold leading-tight tracking-tight text-fg sm:text-3xl"
+              wrap
+              className="min-w-0 flex-1 text-xl font-semibold leading-tight tracking-tight text-fg sm:text-3xl"
             />
             {actionControls}
           </div>
@@ -584,47 +611,40 @@ export default function TaskDetail({
               负责人：<span className="font-medium text-fg">{task.assignee?.name ?? '未分配'}</span>
             </p>
             <p className="text-xs text-fg-muted">
-              创建者：{task.creator.name} · {new Date(task.created_at).toLocaleString()}
+              创建者：{task.creator.name} · 更新于 {new Date(task.updated_at).toLocaleString()}
             </p>
           </div>
           <div className="mt-4 grid gap-2">{feedback}</div>
         </header>
 
-        <div className="mt-8 grid min-w-0 gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
-          <section role="region" aria-label="任务正文" className="grid min-w-0 max-w-[75ch] content-start gap-8">
-            {brief}
-            <section aria-label="任务验收" className="min-w-0 border-t border-border pt-6">
-              {acceptance}
-            </section>
-            <section aria-label="任务附件" className="min-w-0 border-t border-border pt-6">
-              {attachments}
-            </section>
-            <section aria-label="任务协作记录" className="min-w-0 border-t border-border pt-6">
-              {threads}
-            </section>
-          </section>
-
-          <aside
-            data-task-sidebar
-            aria-label="任务属性与交付"
-            className="min-w-0 border-t border-border pt-6 lg:sticky lg:top-20 lg:self-start lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
-          >
-            <div className="grid min-w-0 gap-6">
-              <section aria-label="当前工作" className="min-w-0">
-                {workflow}
-              </section>
-              <section aria-labelledby="task-properties-title" className="min-w-0 border-t border-border pt-5">
-                <h2 id="task-properties-title" className="mb-3 text-sm font-semibold text-fg">属性</h2>
-                {properties}
-              </section>
-              <section aria-label="代码交付" className="min-w-0">
-                {codeChanges}
-              </section>
-              <section aria-label="任务关系" className="min-w-0 border-t border-border pt-5">
-                {relations}
-              </section>
-            </div>
-          </aside>
+        <div className="mt-8 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-10">
+          {desktopLayout ? (
+            <>
+              {mainContent}
+              <aside
+                data-task-sidebar
+                aria-label="任务属性与交付"
+                className="sticky top-20 min-w-0 self-start border-l border-border pl-6"
+              >
+                <div className="grid min-w-0 gap-6">
+                  {propertySection}
+                  {supportingSections}
+                </div>
+              </aside>
+            </>
+          ) : (
+            <>
+              <div className="min-w-0 border-b border-border pb-7">
+                {propertySection}
+              </div>
+              {mainContent}
+              <aside data-task-sidebar aria-label="任务属性与交付" className="min-w-0">
+                <div className="grid min-w-0 gap-6">
+                  {supportingSections}
+                </div>
+              </aside>
+            </>
+          )}
         </div>
       </article>
     )

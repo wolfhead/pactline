@@ -248,7 +248,14 @@ export default function TaskThreads({
         </div>
       )
     }
-    return <div className="mt-1"><MarkdownContent source={item.body ?? ''} /></div>
+    return (
+      <div className="mt-2" data-markdown-document={item.kind === 'message' ? '' : undefined}>
+        <MarkdownContent
+          source={item.body ?? ''}
+          variant={item.kind === 'message' || item.kind === 'work_submission' ? 'document' : 'compact'}
+        />
+      </div>
+    )
   }
 
   const replyTarget = items.find((item) => item.id === replyToID)
@@ -329,6 +336,15 @@ export default function TaskThreads({
               ? Bot
               : timelineItem.actor.type === 'system' ? CheckCircle2 : UserRound
             const compact = timelineItem.kind === 'system_event' || timelineItem.kind === 'task_change'
+            const ordinaryComment = timelineItem.kind === 'message'
+            const fleetRecord = ['progress', 'handoff', 'work_submission', 'execution_completed'].includes(timelineItem.kind)
+            const surfaceClass = compact
+              ? 'px-1 py-1.5'
+              : ordinaryComment
+                ? 'rounded-lg border border-border bg-surface px-4 py-3'
+                : fleetRecord
+                  ? 'rounded-lg border border-accent/20 bg-accent-subtle/40 px-4 py-3'
+                  : 'rounded-lg bg-surface-subtle px-4 py-3'
             return (
               <li key={timelineItem.id}>
                 <article
@@ -344,7 +360,10 @@ export default function TaskThreads({
                   }`}>
                     <Icon className="size-3.5" aria-hidden="true" />
                   </span>
-                  <div className={`min-w-0 ${compact ? 'rounded-md bg-surface-subtle px-3 py-2' : 'pt-0.5'}`}>
+                  <div
+                    data-timeline-surface={compact ? 'compact' : ordinaryComment ? 'comment' : fleetRecord ? 'fleet-record' : 'record'}
+                    className={`min-w-0 ${surfaceClass}`}
+                  >
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span className="text-xs font-medium text-fg">{timelineItem.actor.label}</span>
                       <span className={`text-[11px] ${timelineItem.kind === 'task_change' ? 'text-fg-muted' : 'text-accent'}`}>
@@ -384,7 +403,17 @@ export default function TaskThreads({
       )}
 
       {canPost ? (
-        <form onSubmit={(event) => void submit(event)} className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
+        <form
+          onSubmit={(event) => void submit(event)}
+          aria-label="添加时间线内容"
+          className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-3 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 sm:p-4"
+        >
+          <div className="basis-full">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h4 className="text-sm font-semibold text-fg">添加到时间线</h4>
+              <p className="text-xs text-fg-muted">支持 Markdown：标题、列表、链接、引用与代码块</p>
+            </div>
+          </div>
           {replyTarget && (
             <div className="flex basis-full items-center justify-between gap-2 rounded-md bg-accent-subtle px-3 py-2 text-xs text-fg">
               <span className="min-w-0 truncate">正在回复：{replyTarget.body || '这条消息'}</span>
@@ -415,14 +444,20 @@ export default function TaskThreads({
               disabled={busy}
             />
           </div>
-          <button type="submit" disabled={!body.trim() || busy} aria-label="发送消息" className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-white disabled:opacity-50">
+          <button
+            type="submit"
+            disabled={!body.trim() || busy}
+            aria-label="发送消息"
+            className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-white hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
             <Send className="size-4" aria-hidden="true" />
           </button>
+          {actionError && <p role="alert" className="basis-full text-sm text-danger">{actionError}</p>}
         </form>
       ) : selected && (
         <p className="border-t border-border pt-3 text-xs text-fg-muted">Issue 已解决，内容保持不可变；结论已合并到 Main Thread。</p>
       )}
-      {actionError && <p role="alert" className="text-sm text-danger">{actionError}</p>}
+      {!canPost && actionError && <p role="alert" className="text-sm text-danger">{actionError}</p>}
     </section>
   )
 }

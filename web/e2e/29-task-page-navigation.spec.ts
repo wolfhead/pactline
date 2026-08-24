@@ -17,9 +17,29 @@ const TASK = {
   id: '00000000-0000-4000-8000-000000000142',
   number: 142,
   version: 1,
-  title: 'Standalone navigation task',
-  context: '## Why this matters\n\nThis task loads independently from every collection while preserving a readable line length for a deliberately long explanation.\n\n- Direct links remain stable\n- Collection context remains recoverable',
-  expected_result: 'Navigation returns to its exact source, and the complete task remains operable without turning into a wide form.',
+  title: 'Standalone navigation task with a deliberately long title that wraps without obscuring its actions',
+  context: `# Why this matters
+
+This task loads independently from every collection while preserving a readable line length for a deliberately long explanation.
+
+> The complete work context must remain trustworthy on every viewport.
+
+- [x] Direct links remain stable
+- [ ] Mobile verification remains visible
+
+| Surface | Expected state |
+| --- | --- |
+| Task Brief | One authored boundary |
+| Timeline | Stable collaboration history |
+
+Use \`inline code\` and a [deliberately long reference](https://example.com/${'task-detail-reading-path/'.repeat(12)}).
+
+\`\`\`ts
+const viewport = { desktop: 1440, mobile: 390 };
+\`\`\`
+
+<button onclick="alert('unsafe')">Unsafe HTML</button>`,
+  expected_result: 'Navigation returns to its exact source, and the complete Task Brief remains operable without turning into a wide field collection.',
   description: '',
   phase: 'backlog',
   activity: null,
@@ -205,12 +225,24 @@ test('standalone Task navigation preserves all three collection sources and resp
   await expect(pageHeader).toContainText(`负责人：${USER.name}`)
   await expect(taskBody).toBeVisible()
   await expect(taskSidebar).toBeVisible()
+  await expect(page.locator('[data-task-brief]')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'Why this matters', level: 1 })).toBeVisible()
+  await expect(page.getByRole('table')).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: '代码块' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Unsafe HTML' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: '当前工作' })).toBeVisible()
   expect(await taskBody.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThanOrEqual(780)
   expect(await taskSidebar.evaluate((element) => getComputedStyle(element).position)).toBe('sticky')
   expect(await page.getByText('任务阶段', { exact: true }).evaluate(
     (element) => element.getBoundingClientRect().bottom <= window.innerHeight,
   )).toBe(true)
+  const appScrollport = page.locator('main').first()
+  const scrollportTop = await appScrollport.evaluate((element) => element.getBoundingClientRect().top)
+  await appScrollport.evaluate((element) => { element.scrollTop = 700 })
+  await expect.poll(() => taskSidebar.evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(scrollportTop)
+  expect(await taskSidebar.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThanOrEqual(scrollportTop + 81)
+  await appScrollport.evaluate((element) => { element.scrollTop = 0 })
   await testInfo.attach('task-page-desktop', {
     body: await page.screenshot(),
     contentType: 'image/png',
@@ -218,14 +250,23 @@ test('standalone Task navigation preserves all three collection sources and resp
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('heading', { name: TASK.title, exact: true, level: 1 })).toBeVisible()
+  const visibleTitle = page.getByRole('textbox', { name: '任务标题' })
+  await expect(visibleTitle).toBeVisible()
+  expect(await visibleTitle.evaluate((element) => {
+    const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
+    return element.clientHeight >= lineHeight * 1.5 && element.scrollWidth <= element.clientWidth
+  })).toBe(true)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(await page.locator('[data-task-brief]').evaluate((brief) => {
     const acceptance = document.querySelector('[data-task-acceptance]')
     const thread = document.querySelector('[data-task-thread]')
+    const properties = document.querySelector('[data-task-properties-section]')
     const sidebar = document.querySelector('[data-task-sidebar]')
-    if (!acceptance || !thread || !sidebar) return false
+    if (!acceptance || !thread || !properties || !sidebar) return false
     return Boolean(
+      (properties.compareDocumentPosition(brief) & Node.DOCUMENT_POSITION_FOLLOWING)
+      &&
       (brief.compareDocumentPosition(acceptance) & Node.DOCUMENT_POSITION_FOLLOWING)
       && (acceptance.compareDocumentPosition(thread) & Node.DOCUMENT_POSITION_FOLLOWING)
       && (thread.compareDocumentPosition(sidebar) & Node.DOCUMENT_POSITION_FOLLOWING)
