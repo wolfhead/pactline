@@ -237,6 +237,12 @@ test('standalone Task navigation preserves all three collection sources and resp
   expect(await page.getByText('任务阶段', { exact: true }).evaluate(
     (element) => element.getBoundingClientRect().bottom <= window.innerHeight,
   )).toBe(true)
+  const appScrollport = page.locator('main').first()
+  const scrollportTop = await appScrollport.evaluate((element) => element.getBoundingClientRect().top)
+  await appScrollport.evaluate((element) => { element.scrollTop = 700 })
+  await expect.poll(() => taskSidebar.evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(scrollportTop)
+  expect(await taskSidebar.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThanOrEqual(scrollportTop + 81)
+  await appScrollport.evaluate((element) => { element.scrollTop = 0 })
   await testInfo.attach('task-page-desktop', {
     body: await page.screenshot(),
     contentType: 'image/png',
