@@ -17,8 +17,11 @@ colors:
   strong-control-stroke: "#718196"
   danger-red: "#b4232c"
   danger-wash: "#fcebec"
-  progress-amber: "#b45309"
-  review-ochre: "#8a5a05"
+  workflow-backlog: "#64748b"
+  workflow-ready: "#475569"
+  workflow-progress-blue: "#2563eb"
+  workflow-review-violet: "#7c3aed"
+  workflow-blocked-amber: "#b45309"
   high-priority-orange: "#c2410c"
 typography:
   headline:
@@ -71,7 +74,7 @@ components:
     typography: "{typography.body}"
     rounded: "{rounded.control}"
     padding: "8px 12px"
-    height: "40px"
+    height: "44px"
   button-quiet:
     backgroundColor: "{colors.white-surface}"
     textColor: "{colors.deep-slate-ink}"
@@ -141,9 +144,9 @@ grammar while preserving familiar workflows.
 
 ## Colors
 
-The palette combines a cool, low-noise workspace with two purposeful signals:
-Glacier Signal Blue directs action and selection, while Confluence Teal marks
-completion and constructive secondary emphasis.
+The palette combines a cool, low-noise workspace with a fixed workflow scale.
+Glacier Signal Blue directs action and selection, Confluence Teal marks
+completion, and warm color is reserved for work that cannot currently advance.
 
 ### Primary
 
@@ -160,9 +163,12 @@ completion and constructive secondary emphasis.
 
 ### Tertiary
 
-- **Progress Amber:** Identifies active work that needs temporal attention.
-- **Review Ochre:** Distinguishes review state from both progress and
-  completion.
+- **Workflow Backlog / Ready:** Slate neutrals distinguish unscheduled work
+  from work that can be claimed without overstating urgency.
+- **Workflow Progress Blue:** Marks active execution.
+- **Workflow Review Violet:** Makes review clearly distinct from execution.
+- **Workflow Blocked Amber:** Is reserved for `needs_resolution`, dependency
+  blockers, and typed Issue blockers.
 - **High-Priority Orange:** Raises priority without borrowing the destructive
   meaning of Danger Red.
 
@@ -190,6 +196,15 @@ or location; it must not become general decoration.
 
 **The State Has Meaning Rule.** Status, priority, danger, and selection colors
 must keep stable semantics across List and Gantt renderers.
+
+**Canonical Workflow Scale.** Backlog `#64748B`, Ready `#475569`, In Progress
+`#2563EB`, In Review `#7C3AED`, Blocked `#B45309`, Done `#0F766E`, and
+Cancelled `#B4232C`. Every state color is paired with text, an icon, or a
+stable position; color is never the only carrier of meaning.
+
+**Claim Is Ownership, Not State.** A Claim uses the actor icon and name with
+neutral supporting text. It does not introduce a new status color or overwrite
+the Task's lifecycle phase.
 
 ## Typography
 
@@ -401,9 +416,13 @@ switch to a compact bottom bar for primary destinations.
 ### Task Collection Row
 
 Desktop rows are compact, divider-led scan lines with stable property columns.
-Selection uses Glacier Signal Wash and a narrow blue leading indicator instead
-of a surrounding card. Phone rows become two-line task cards while preserving
-the same task properties and selection meaning.
+A two-pixel bottom rail carries the canonical Task state color; the phase label
+and icon repeat that meaning in text. Default collections group work by the
+operational questions “已有 Claim · 正在处理”, “等待中”, and terminal outcome,
+while lifecycle phase remains visible on every row. Selection uses Glacier
+Signal Wash and a narrow blue leading indicator instead of a surrounding card.
+Phone rows become two-line task cards while preserving the same task properties
+and selection meaning.
 
 ### Named Rules
 

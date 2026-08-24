@@ -2501,6 +2501,10 @@ components:
           $ref: "#/components/schemas/TaskPhase"
         activity:
           $ref: "#/components/schemas/TaskActivityState"
+        active_claim:
+          $ref: "#/components/schemas/TaskActiveClaim"
+        active_issue:
+          $ref: "#/components/schemas/TaskActiveIssue"
         review_cycle:
           type: integer
           format: int64
@@ -2586,6 +2590,38 @@ components:
           format: uuid
         ref:
           type: string
+    TaskActiveClaim:
+      type: object
+      additionalProperties: false
+      required: [id, stage, claimed_by, subject_user_id, client_kind, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        stage:
+          $ref: "#/components/schemas/TaskClaimStage"
+        claimed_by:
+          $ref: "#/components/schemas/Actor"
+        subject_user_id:
+          type: string
+          format: uuid
+        token_name:
+          type: string
+        client_kind:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    TaskActiveIssue:
+      type: object
+      additionalProperties: false
+      required: [id, issue_type]
+      properties:
+        id:
+          type: string
+          format: uuid
+        issue_type:
+          $ref: "#/components/schemas/IssueThreadType"
     TaskWorkflow:
       type: object
       additionalProperties: false

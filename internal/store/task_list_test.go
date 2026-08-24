@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/wolfhead/pactline/internal/domain"
 	"github.com/wolfhead/pactline/internal/store"
@@ -10,6 +11,74 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+func TestTaskListProjectsCurrentClaimAndIssueWithoutPerTaskQueries(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 24, 8, 0, 0, 0, time.UTC)
+	tasks := store.NewTaskStore(db)
+	workflow := store.NewTaskWorkflowStore(db)
+	marker := "current-work-" + uuid.NewString()
+	actor := domain.Actor{Type: domain.ActorTypeUser, UserID: &userA}
+
+	claimedTask := mustCreateTask(t, db, tasks, domain.Task{
+		Title: marker + " claimed", CreatorID: userA,
+	}, nil)
+	cleanupTask(t, db, claimedTask.Task.ID)
+	ready, err := workflow.MarkReady(
+		ctx, claimedTask.Task.Number, claimedTask.Task.Version,
+		domain.SessionOperation(userA, "list-current-work-ready"), now,
+	)
+	require.NoError(t, err)
+	_, activeClaim, err := workflow.Claim(
+		ctx, claimedTask.Task.Number, ready.Version, actor,
+		domain.SessionOperation(userA, "list-current-work-claim"), "browser", "", now.Add(time.Minute),
+	)
+	require.NoError(t, err)
+
+	blockedTask := mustCreateTask(t, db, tasks, domain.Task{
+		Title: marker + " blocked", CreatorID: userA,
+	}, nil)
+	cleanupTask(t, db, blockedTask.Task.ID)
+	ready, err = workflow.MarkReady(
+		ctx, blockedTask.Task.Number, blockedTask.Task.Version,
+		domain.SessionOperation(userA, "list-current-work-blocked-ready"), now,
+	)
+	require.NoError(t, err)
+	working, blockedClaim, err := workflow.Claim(
+		ctx, blockedTask.Task.Number, ready.Version, actor,
+		domain.SessionOperation(userA, "list-current-work-blocked-claim"), "browser", "", now.Add(time.Minute),
+	)
+	require.NoError(t, err)
+	_, _, issue, err := workflow.RequestResolution(
+		ctx, blockedTask.Task.Number, blockedClaim.ID, working.Version, blockedClaim.Version,
+		domain.IssueThreadTypeDependencyRequired, "Wait for the test environment.",
+		actor, domain.SessionOperation(userA, "list-current-work-block"), now.Add(2*time.Minute),
+	)
+	require.NoError(t, err)
+
+	result, err := tasks.List(ctx, store.TaskListFilter{Search: marker, Limit: 50})
+	require.NoError(t, err)
+	require.Len(t, result.Items, 2)
+	byNumber := map[int64]store.TaskWithRelations{}
+	for _, item := range result.Items {
+		byNumber[item.Task.Number] = item
+	}
+
+	claimed := byNumber[claimedTask.Task.Number]
+	require.NotNil(t, claimed.ActiveClaim)
+	require.Equal(t, activeClaim.ID, claimed.ActiveClaim.ID)
+	require.Equal(t, domain.TaskClaimStageExecution, claimed.ActiveClaim.Stage)
+	require.Equal(t, domain.ActorTypeUser, claimed.ActiveClaim.ClaimedByType)
+	require.Equal(t, &userA, claimed.ActiveClaim.ClaimedByUserID)
+	require.Nil(t, claimed.ActiveIssue)
+
+	blocked := byNumber[blockedTask.Task.Number]
+	require.Nil(t, blocked.ActiveClaim)
+	require.NotNil(t, blocked.ActiveIssue)
+	require.Equal(t, issue.ID, blocked.ActiveIssue.ID)
+	require.Equal(t, domain.IssueThreadTypeDependencyRequired, blocked.ActiveIssue.IssueType)
+}
 
 // TestTaskListFiltersByStatusPriorityAssigneeAndLabel plants one decoy per
 // axis: for each filter under test, at least one created task differs from

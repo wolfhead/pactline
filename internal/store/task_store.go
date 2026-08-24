@@ -46,7 +46,8 @@ const taskSelectColumns = taskColumns + `,
 	COALESCE(child_rel.tasks, '[]'::json),
 	COALESCE(dependency_rel.tasks, '[]'::json),
 	COALESCE(dependent_rel.tasks, '[]'::json),
-	COALESCE(agent_work.claim, 'null'::json)`
+	COALESCE(current_claim.claim, 'null'::json),
+	COALESCE(current_issue.issue, 'null'::json)`
 
 const taskFromJoins = `FROM tasks t
 	JOIN users cu ON cu.id = t.creator_id
@@ -142,25 +143,33 @@ const taskFromJoins = `FROM tasks t
 	) dependent_rel ON true
 	LEFT JOIN LATERAL (
 		SELECT json_build_object(
-			'claim_id', claim.id,
-			'status', claim.status,
+			'id', claim.id,
+			'stage', claim.stage,
+			'claimed_by_type', claim.claimed_by_type,
+			'claimed_by_user_id', claim.claimed_by_user_id,
+			'claimed_by_ref', claim.claimed_by_ref,
+			'subject_user_id', claim.subject_user_id,
 			'token_name', claim.token_name_snapshot,
 			'client_kind', claim.client_kind,
-			'updated_at', claim.updated_at,
-			'completed_at', claim.completed_at
+			'updated_at', claim.updated_at
 		) AS claim
-		FROM task_claims claim
+		FROM task_stage_claims claim
 		WHERE claim.task_id = t.id
-		  AND (
-			claim.status IN ('active', 'waiting_human')
-			OR (claim.status = 'submitted' AND t.status = 'in_review')
-		  )
-		ORDER BY
-			CASE WHEN claim.status IN ('active', 'waiting_human') THEN 0 ELSE 1 END,
-			claim.updated_at DESC,
-			claim.id DESC
+		  AND claim.status = 'active'
+		ORDER BY claim.created_at DESC, claim.id DESC
 		LIMIT 1
-	) agent_work ON true`
+	) current_claim ON true
+	LEFT JOIN LATERAL (
+		SELECT json_build_object(
+			'id', issue.id,
+			'issue_type', issue.issue_type
+		) AS issue
+		FROM task_threads issue
+		WHERE issue.id = t.active_issue_thread_id
+		  AND issue.role = 'issue'
+		  AND issue.issue_status = 'open'
+		LIMIT 1
+	) current_issue ON true`
 
 // TaskWithRelations is a task together with the entities a frontend needs
 // alongside it in one response: the creator, required Project, the assignee
@@ -177,21 +186,29 @@ type TaskWithRelations struct {
 	Children     []TaskRelationRef
 	Dependencies []TaskRelationRef
 	Dependents   []TaskRelationRef
-	AgentWork    *TaskAgentWorkSummary
+	ActiveClaim  *TaskActiveClaimSummary
+	ActiveIssue  *TaskActiveIssueSummary
 	Blocked      bool
 }
 
-// TaskAgentWorkSummary is the read-model projection needed to show current
-// external Agent activity beside a Task. It deliberately excludes session
-// identity and Claim mutation fields: the list needs state, not ownership
-// credentials or a second Claim API.
-type TaskAgentWorkSummary struct {
-	ClaimID     uuid.UUID              `json:"claim_id"`
-	Status      domain.TaskClaimStatus `json:"status"`
-	TokenName   string                 `json:"token_name"`
-	ClientKind  string                 `json:"client_kind"`
-	UpdatedAt   time.Time              `json:"updated_at"`
-	CompletedAt *time.Time             `json:"completed_at"`
+// TaskActiveClaimSummary is the bounded read model needed to identify who is
+// currently advancing a Task without exposing Claim mutation or Session data.
+type TaskActiveClaimSummary struct {
+	ID              uuid.UUID             `json:"id"`
+	Stage           domain.TaskClaimStage `json:"stage"`
+	ClaimedByType   domain.ActorType      `json:"claimed_by_type"`
+	ClaimedByUserID *uuid.UUID            `json:"claimed_by_user_id"`
+	ClaimedByRef    string                `json:"claimed_by_ref"`
+	SubjectUserID   uuid.UUID             `json:"subject_user_id"`
+	TokenName       string                `json:"token_name"`
+	ClientKind      string                `json:"client_kind"`
+	UpdatedAt       time.Time             `json:"updated_at"`
+}
+
+// TaskActiveIssueSummary identifies the one open typed workflow blocker.
+type TaskActiveIssueSummary struct {
+	ID        uuid.UUID              `json:"id"`
+	IssueType domain.IssueThreadType `json:"issue_type"`
 }
 
 type ProjectRef struct {
@@ -227,7 +244,8 @@ func scanTaskWithRelations(s scanner) (TaskWithRelations, error) {
 		childrenJSON     []byte
 		dependenciesJSON []byte
 		dependentsJSON   []byte
-		agentWorkJSON    []byte
+		activeClaimJSON  []byte
+		activeIssueJSON  []byte
 		phase            *string
 		activity         *string
 		reviewCycle      *int64
@@ -250,7 +268,7 @@ func scanTaskWithRelations(s scanner) (TaskWithRelations, error) {
 		&milestoneID, &milestoneName,
 		&labelsJSON,
 		&parentJSON, &childrenJSON, &dependenciesJSON, &dependentsJSON,
-		&agentWorkJSON,
+		&activeClaimJSON, &activeIssueJSON,
 	)
 	if err != nil {
 		return TaskWithRelations{}, fmt.Errorf("scan task: %w", err)
@@ -295,14 +313,23 @@ func scanTaskWithRelations(s scanner) (TaskWithRelations, error) {
 	if err := unmarshalTaskRelationRefs(dependentsJSON, &twr.Dependents); err != nil {
 		return TaskWithRelations{}, fmt.Errorf("unmarshal dependents for task %s: %w", twr.Task.ID, err)
 	}
-	if len(agentWorkJSON) > 0 && string(agentWorkJSON) != "null" {
-		var agentWork TaskAgentWorkSummary
-		if err := json.Unmarshal(agentWorkJSON, &agentWork); err != nil {
+	if len(activeClaimJSON) > 0 && string(activeClaimJSON) != "null" {
+		var activeClaim TaskActiveClaimSummary
+		if err := json.Unmarshal(activeClaimJSON, &activeClaim); err != nil {
 			return TaskWithRelations{}, fmt.Errorf(
-				"unmarshal Agent work summary for task %s: %w", twr.Task.ID, err,
+				"unmarshal active Claim summary for task %s: %w", twr.Task.ID, err,
 			)
 		}
-		twr.AgentWork = &agentWork
+		twr.ActiveClaim = &activeClaim
+	}
+	if len(activeIssueJSON) > 0 && string(activeIssueJSON) != "null" {
+		var activeIssue TaskActiveIssueSummary
+		if err := json.Unmarshal(activeIssueJSON, &activeIssue); err != nil {
+			return TaskWithRelations{}, fmt.Errorf(
+				"unmarshal active Issue summary for task %s: %w", twr.Task.ID, err,
+			)
+		}
+		twr.ActiveIssue = &activeIssue
 	}
 	for _, dependency := range twr.Dependencies {
 		if dependency.Phase != domain.TaskPhaseDone && dependency.Phase != domain.TaskPhaseCancelled {

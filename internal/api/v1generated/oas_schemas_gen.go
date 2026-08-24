@@ -5108,6 +5108,98 @@ func (o OptString) Or(d string) string {
 	return d
 }
 
+// NewOptTaskActiveClaim returns new OptTaskActiveClaim with value set to v.
+func NewOptTaskActiveClaim(v TaskActiveClaim) OptTaskActiveClaim {
+	return OptTaskActiveClaim{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptTaskActiveClaim is optional TaskActiveClaim.
+type OptTaskActiveClaim struct {
+	Value TaskActiveClaim
+	Set   bool
+}
+
+// IsSet returns true if OptTaskActiveClaim was set.
+func (o OptTaskActiveClaim) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptTaskActiveClaim) Reset() {
+	var v TaskActiveClaim
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptTaskActiveClaim) SetTo(v TaskActiveClaim) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptTaskActiveClaim) Get() (v TaskActiveClaim, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptTaskActiveClaim) Or(d TaskActiveClaim) TaskActiveClaim {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptTaskActiveIssue returns new OptTaskActiveIssue with value set to v.
+func NewOptTaskActiveIssue(v TaskActiveIssue) OptTaskActiveIssue {
+	return OptTaskActiveIssue{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptTaskActiveIssue is optional TaskActiveIssue.
+type OptTaskActiveIssue struct {
+	Value TaskActiveIssue
+	Set   bool
+}
+
+// IsSet returns true if OptTaskActiveIssue was set.
+func (o OptTaskActiveIssue) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptTaskActiveIssue) Reset() {
+	var v TaskActiveIssue
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptTaskActiveIssue) SetTo(v TaskActiveIssue) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptTaskActiveIssue) Get() (v TaskActiveIssue, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptTaskActiveIssue) Or(d TaskActiveIssue) TaskActiveIssue {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptTaskActivityAuthenticationMethod returns new OptTaskActivityAuthenticationMethod with value set to v.
 func NewOptTaskActivityAuthenticationMethod(v TaskActivityAuthenticationMethod) OptTaskActivityAuthenticationMethod {
 	return OptTaskActivityAuthenticationMethod{
@@ -7662,6 +7754,8 @@ type Task struct {
 	Description         string               `json:"description"`
 	Phase               TaskPhase            `json:"phase"`
 	Activity            OptTaskActivityState `json:"activity"`
+	ActiveClaim         OptTaskActiveClaim   `json:"active_claim"`
+	ActiveIssue         OptTaskActiveIssue   `json:"active_issue"`
 	ReviewCycle         int64                `json:"review_cycle"`
 	ActiveIssueThreadID OptUUID              `json:"active_issue_thread_id"`
 	MainThreadID        uuid.UUID            `json:"main_thread_id"`
@@ -7729,6 +7823,16 @@ func (s *Task) GetPhase() TaskPhase {
 // GetActivity returns the value of Activity.
 func (s *Task) GetActivity() OptTaskActivityState {
 	return s.Activity
+}
+
+// GetActiveClaim returns the value of ActiveClaim.
+func (s *Task) GetActiveClaim() OptTaskActiveClaim {
+	return s.ActiveClaim
+}
+
+// GetActiveIssue returns the value of ActiveIssue.
+func (s *Task) GetActiveIssue() OptTaskActiveIssue {
+	return s.ActiveIssue
 }
 
 // GetReviewCycle returns the value of ReviewCycle.
@@ -7876,6 +7980,16 @@ func (s *Task) SetActivity(val OptTaskActivityState) {
 	s.Activity = val
 }
 
+// SetActiveClaim sets the value of ActiveClaim.
+func (s *Task) SetActiveClaim(val OptTaskActiveClaim) {
+	s.ActiveClaim = val
+}
+
+// SetActiveIssue sets the value of ActiveIssue.
+func (s *Task) SetActiveIssue(val OptTaskActiveIssue) {
+	s.ActiveIssue = val
+}
+
 // SetReviewCycle sets the value of ReviewCycle.
 func (s *Task) SetReviewCycle(val int64) {
 	s.ReviewCycle = val
@@ -7974,6 +8088,113 @@ func (s *Task) SetCompletedAt(val OptDateTime) {
 // SetArchivedAt sets the value of ArchivedAt.
 func (s *Task) SetArchivedAt(val OptDateTime) {
 	s.ArchivedAt = val
+}
+
+// Ref: #/components/schemas/TaskActiveClaim
+type TaskActiveClaim struct {
+	ID            uuid.UUID      `json:"id"`
+	Stage         TaskClaimStage `json:"stage"`
+	ClaimedBy     Actor          `json:"claimed_by"`
+	SubjectUserID uuid.UUID      `json:"subject_user_id"`
+	TokenName     OptString      `json:"token_name"`
+	ClientKind    string         `json:"client_kind"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+// GetID returns the value of ID.
+func (s *TaskActiveClaim) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetStage returns the value of Stage.
+func (s *TaskActiveClaim) GetStage() TaskClaimStage {
+	return s.Stage
+}
+
+// GetClaimedBy returns the value of ClaimedBy.
+func (s *TaskActiveClaim) GetClaimedBy() Actor {
+	return s.ClaimedBy
+}
+
+// GetSubjectUserID returns the value of SubjectUserID.
+func (s *TaskActiveClaim) GetSubjectUserID() uuid.UUID {
+	return s.SubjectUserID
+}
+
+// GetTokenName returns the value of TokenName.
+func (s *TaskActiveClaim) GetTokenName() OptString {
+	return s.TokenName
+}
+
+// GetClientKind returns the value of ClientKind.
+func (s *TaskActiveClaim) GetClientKind() string {
+	return s.ClientKind
+}
+
+// GetUpdatedAt returns the value of UpdatedAt.
+func (s *TaskActiveClaim) GetUpdatedAt() time.Time {
+	return s.UpdatedAt
+}
+
+// SetID sets the value of ID.
+func (s *TaskActiveClaim) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetStage sets the value of Stage.
+func (s *TaskActiveClaim) SetStage(val TaskClaimStage) {
+	s.Stage = val
+}
+
+// SetClaimedBy sets the value of ClaimedBy.
+func (s *TaskActiveClaim) SetClaimedBy(val Actor) {
+	s.ClaimedBy = val
+}
+
+// SetSubjectUserID sets the value of SubjectUserID.
+func (s *TaskActiveClaim) SetSubjectUserID(val uuid.UUID) {
+	s.SubjectUserID = val
+}
+
+// SetTokenName sets the value of TokenName.
+func (s *TaskActiveClaim) SetTokenName(val OptString) {
+	s.TokenName = val
+}
+
+// SetClientKind sets the value of ClientKind.
+func (s *TaskActiveClaim) SetClientKind(val string) {
+	s.ClientKind = val
+}
+
+// SetUpdatedAt sets the value of UpdatedAt.
+func (s *TaskActiveClaim) SetUpdatedAt(val time.Time) {
+	s.UpdatedAt = val
+}
+
+// Ref: #/components/schemas/TaskActiveIssue
+type TaskActiveIssue struct {
+	ID        uuid.UUID       `json:"id"`
+	IssueType IssueThreadType `json:"issue_type"`
+}
+
+// GetID returns the value of ID.
+func (s *TaskActiveIssue) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetIssueType returns the value of IssueType.
+func (s *TaskActiveIssue) GetIssueType() IssueThreadType {
+	return s.IssueType
+}
+
+// SetID sets the value of ID.
+func (s *TaskActiveIssue) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetIssueType sets the value of IssueType.
+func (s *TaskActiveIssue) SetIssueType(val IssueThreadType) {
+	s.IssueType = val
 }
 
 // Ref: #/components/schemas/TaskActivity

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { CornerDownRight, Link2, Rows3 } from 'lucide-react'
+import { Bot, Clock3, CornerDownRight, Link2, MessageCircleQuestion, Rows3, Unplug, UserRound } from 'lucide-react'
 import type { Tier } from '@/hooks/useBreakpoint'
 import { cn } from '@/lib/utils'
 import type { Task, TaskPatchBody, UserRef } from '@/task-types'
@@ -23,11 +23,33 @@ interface TaskRowProps {
   onRestore: (task: Task) => void
 }
 
+const STATUS_RAIL_CLASSES: Record<Task['phase'], string> = {
+  backlog: 'bg-status-backlog',
+  ready: 'bg-status-ready',
+  in_progress: 'bg-status-in-progress',
+  in_review: 'bg-status-in-review',
+  done: 'bg-status-done',
+  cancelled: 'bg-status-cancelled',
+}
+
+function agentDisplayName(task: Task): string {
+  const claim = task.active_claim
+  if (!claim) return 'Agent'
+  const clientKind = claim.client_kind.trim().toLowerCase()
+  const knownClients: Record<string, string> = {
+    claude: 'Claude',
+    codex: 'Codex',
+    deepseek: 'DeepSeek',
+  }
+  const configuredName = knownClients[clientKind] ?? claim.token_name?.trim() ?? claim.client_kind.trim()
+  return configuredName || 'Agent'
+}
+
 /** One row: every property control is permanently visible — no hover or
  * click needed first, the opposite of the old QuietSelect/InlineEditable
  * reveal-on-interaction pattern this redesign replaces. Desktop renders a
- * single 40px line with the number, title and labels on the left and the
- * five right-aligned controls (status/priority/assignee/due
+ * single 44px line with the number, title and labels on the left and the
+ * right-aligned work context plus controls (status/priority/assignee/due
  * date/actions) in a fixed column so they line up across every row; a
  * phone renders a two-line card instead — see the per-tier branches below.
  *
@@ -56,6 +78,9 @@ export default function TaskRow({
   // weakened-text tier that stays legible there, so a selected done/cancelled
   // row's title falls back to it instead.
   const dimmedTextClass = dimmed ? (selected ? 'text-fg-muted' : 'text-fg-subtle') : undefined
+  const statusRailClass = task.activity === 'needs_resolution'
+    ? 'bg-status-blocked'
+    : STATUS_RAIL_CLASSES[task.phase]
 
   function handleChangePriority(priority: Task['priority']) {
     onPatch(task, { priority }, { priority })
@@ -79,7 +104,7 @@ export default function TaskRow({
     })
   }
 
-  const phaseBadge = <PhaseBadge phase={task.phase} activity={task.activity} compact />
+  const phaseBadge = <PhaseBadge phase={task.phase} activity={task.activity} />
   const priorityControl = (
     <PriorityControl value={task.priority} onChange={handleChangePriority} ariaLabel={`任务 #${task.number} 优先级`} />
   )
@@ -106,7 +131,7 @@ export default function TaskRow({
   )
 
   const labelChips = task.labels.length > 0 && (
-    <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1">
+    <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 max-[1199px]:hidden">
       {task.labels.map((l) => (
         <span key={l.id} className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] text-fg-muted">
           {l.name}
@@ -115,6 +140,40 @@ export default function TaskRow({
     </div>
   )
 
+  const activeClaim = task.active_claim
+  const claimOwner = activeClaim?.claimed_by.type === 'user'
+    ? users.find((user) => user.id === activeClaim.claimed_by.user_id)
+    : null
+  const workContext = task.active_issue ? (
+    <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-status-blocked">
+      {task.active_issue.issue_type === 'decision_required'
+        ? <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden="true" />
+        : <Unplug className="size-3.5 shrink-0" aria-hidden="true" />}
+      <span className="truncate">
+        {task.active_issue.issue_type === 'decision_required' ? '决策阻塞' : '依赖阻塞'}
+      </span>
+    </span>
+  ) : activeClaim ? (
+    <span
+      className="flex min-w-0 items-center gap-1 text-xs text-fg-muted"
+      aria-label={`${activeClaim.stage === 'execution' ? '执行' : '验收'} Claim：${activeClaim.claimed_by.type === 'agent' ? `${agentDisplayName(task)} 托管中` : `${claimOwner?.name ?? '成员'}处理中`}`}
+    >
+      {activeClaim.claimed_by.type === 'agent'
+        ? <Bot className="size-3.5 shrink-0" aria-hidden="true" />
+        : <UserRound className="size-3.5 shrink-0" aria-hidden="true" />}
+      <span className="truncate">
+        {activeClaim.claimed_by.type === 'agent'
+          ? `${agentDisplayName(task)} 托管中`
+          : `${claimOwner?.name ?? '成员'}处理中`}
+      </span>
+    </span>
+  ) : task.phase === 'ready' || task.activity === 'available' ? (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-fg-muted">
+      <Clock3 className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="truncate">{task.phase === 'in_review' ? '等待验收 Claim' : '等待执行 Claim'}</span>
+    </span>
+  ) : null
+
   if (isPhone) {
     return (
       <div
@@ -122,10 +181,12 @@ export default function TaskRow({
         aria-current={selected ? 'true' : undefined}
         data-task-number={task.number}
         className={cn(
-          'flex flex-col gap-1.5 border-b border-border px-3 py-2.5',
+          'relative flex flex-col gap-1.5 border-b border-border px-3 py-2.5',
+          task.activity === 'needs_resolution' && !selected && 'bg-status-blocked/5',
           selected && 'bg-accent-subtle shadow-[inset_3px_0_0_var(--color-accent)]',
         )}
       >
+        <span aria-hidden="true" className={cn('absolute inset-x-3 bottom-0 h-0.5', statusRailClass)} />
         <div className="flex items-start justify-between gap-2">
           <Link
             to={href}
@@ -156,11 +217,12 @@ export default function TaskRow({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {task.blocked && (
-            <span className="flex items-center gap-1 rounded-full bg-status-in-progress/10 px-2 py-0.5 text-[11px] text-status-in-progress">
+            <span className="flex items-center gap-1 rounded-full bg-status-blocked/10 px-2 py-0.5 text-[11px] text-status-blocked">
               <Link2 className="size-3" aria-hidden="true" />
               等待依赖
             </span>
           )}
+          {workContext}
           {labelChips}
           {priorityControl}
           {dueDateControl}
@@ -181,10 +243,12 @@ export default function TaskRow({
       aria-current={selected ? 'true' : undefined}
       data-task-number={task.number}
       className={cn(
-        'flex h-10 items-center gap-2 border-b border-border px-3',
+        'relative flex h-11 items-center gap-2 border-b border-border px-3',
+        task.activity === 'needs_resolution' && !selected && 'bg-status-blocked/5',
         selected && 'bg-accent-subtle shadow-[inset_3px_0_0_var(--color-accent)]',
       )}
     >
+      <span aria-hidden="true" className={cn('absolute inset-x-3 bottom-0 h-0.5', statusRailClass)} />
       <span className="w-12 shrink-0 font-mono text-xs text-fg-muted">#{task.number}</span>
       <span className="flex w-4 shrink-0 justify-center text-fg-subtle">
         {task.parent ? (
@@ -205,13 +269,14 @@ export default function TaskRow({
         {task.title}
       </Link>
       {task.blocked && (
-        <span className="flex shrink-0 items-center gap-1 rounded-full bg-status-in-progress/10 px-2 py-0.5 text-[11px] text-status-in-progress">
+        <span className="flex shrink-0 items-center gap-1 rounded-full bg-status-blocked/10 px-2 py-0.5 text-[11px] text-status-blocked">
           <Link2 className="size-3" aria-hidden="true" />
           等待依赖
         </span>
       )}
+      {workContext && <div className="w-32 min-w-0 shrink-0">{workContext}</div>}
       {labelChips}
-      <div className="w-8 shrink-0">{phaseBadge}</div>
+      <div className="w-24 shrink-0">{phaseBadge}</div>
       <div className="w-24 shrink-0">{priorityControl}</div>
       <div className="w-28 shrink-0">{assigneeControl}</div>
       {/* Width-wrapped exactly like the three controls above. It used to be

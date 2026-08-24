@@ -139,7 +139,7 @@ function TaskPreview({
           )}
         </dl>
         {task.blocked && (
-          <p className="mt-3 flex items-center gap-1.5 rounded-md bg-status-in-progress/10 px-2 py-1.5 text-xs text-status-in-progress">
+          <p className="mt-3 flex items-center gap-1.5 rounded-md bg-status-blocked/10 px-2 py-1.5 text-xs text-status-blocked">
             <Link2 className="size-3.5 shrink-0" aria-hidden="true" />
             等待 {task.dependencies.filter((item) => !['done', 'cancelled'].includes(item.phase)).length} 个前置任务
           </p>
@@ -545,7 +545,7 @@ export default function GanttView({
                 )}
                 {task.blocked && (
                   <span
-                    className="flex shrink-0 items-center gap-1 text-[11px] text-status-in-progress"
+                    className="flex shrink-0 items-center gap-1 text-[11px] text-status-blocked"
                     title="等待依赖任务完成"
                   >
                     <Link2 className="size-3" aria-hidden="true" />

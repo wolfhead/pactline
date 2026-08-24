@@ -1,4 +1,4 @@
-import { Circle, CircleCheck, CircleDot, CircleX, Eye, Inbox } from 'lucide-react'
+import { Circle, CircleCheck, CircleDot, CircleX, Eye, Inbox, OctagonAlert } from 'lucide-react'
 import { ACTIVITY_LABELS, PHASE_LABELS, type TaskActivityState, type TaskPhase } from '@/task-types'
 import { cn } from '@/lib/utils'
 
@@ -12,8 +12,8 @@ const ICONS = {
 } satisfies Record<TaskPhase, typeof Circle>
 
 const COLORS: Record<TaskPhase, string> = {
-  backlog: 'text-fg-muted',
-  ready: 'text-status-todo',
+  backlog: 'text-status-backlog',
+  ready: 'text-status-ready',
   in_progress: 'text-status-in-progress',
   in_review: 'text-status-in-review',
   done: 'text-status-done',
@@ -29,8 +29,11 @@ export default function PhaseBadge({
   activity?: TaskActivityState | null
   compact?: boolean
 }) {
-  const Icon = ICONS[phase]
-  const label = activity ? `${PHASE_LABELS[phase]} · ${ACTIVITY_LABELS[activity]}` : PHASE_LABELS[phase]
+  const blocked = activity === 'needs_resolution'
+  const Icon = blocked ? OctagonAlert : ICONS[phase]
+  const label = blocked
+    ? `${PHASE_LABELS[phase]} · 阻塞中`
+    : activity ? `${PHASE_LABELS[phase]} · ${ACTIVITY_LABELS[activity]}` : PHASE_LABELS[phase]
   return (
     <span
       role="status"
@@ -38,8 +41,7 @@ export default function PhaseBadge({
       title={label}
       className={cn(
         'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium',
-        COLORS[phase],
-        activity === 'needs_resolution' && 'bg-status-in-progress/10',
+        blocked ? 'bg-status-blocked/10 text-status-blocked' : COLORS[phase],
         compact && 'w-8 justify-center px-0',
       )}
     >

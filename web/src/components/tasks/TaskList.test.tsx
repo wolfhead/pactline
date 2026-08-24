@@ -41,28 +41,29 @@ describe('TaskList', () => {
     cleanup()
   })
 
-  it('groups by status and counts each group', () => {
+  it('groups by operational ownership and counts each group', () => {
     renderList([
       task(1, { phase: 'in_progress', activity: 'working' }),
       task(2, { phase: 'in_progress', activity: 'available' }),
       task(3, { phase: 'backlog', activity: null }),
     ])
-    // The count must be the real per-group size. A decoy that prints the
-    // total (3) everywhere fails here, and so does one that prints 1.
-    expect(screen.getByRole('heading', { name: /执行中/ })).toHaveTextContent('2')
-    expect(screen.getByRole('heading', { name: /待规划/ })).toHaveTextContent('1')
+    expect(screen.getByRole('heading', { name: /已有 Claim · 正在处理/ })).toHaveTextContent('1')
+    expect(screen.getByRole('heading', { name: /等待中/ })).toHaveTextContent('2')
   })
 
-  it('puts each task under its own status heading, not merely on screen', () => {
-    renderList([task(1, { phase: 'in_progress' }), task(2, { phase: 'backlog' })])
-    const inProgress = screen.getByRole('group', { name: /执行中/ })
-    expect(within(inProgress).getByText('任务 1')).toBeInTheDocument()
-    expect(within(inProgress).queryByText('任务 2')).not.toBeInTheDocument()
+  it('puts claimed and waiting work in separate operational groups', () => {
+    renderList([
+      task(1, { phase: 'in_progress', activity: 'working' }),
+      task(2, { phase: 'in_progress', activity: 'available' }),
+    ])
+    const claimed = screen.getByRole('group', { name: /已有 Claim · 正在处理/ })
+    expect(within(claimed).getByText('任务 1')).toBeInTheDocument()
+    expect(within(claimed).queryByText('任务 2')).not.toBeInTheDocument()
   })
 
   it('drops the grouping entirely when a non-default sort is active', () => {
     renderList([task(1, { phase: 'in_progress' }), task(2, { phase: 'backlog' })], null, false)
-    expect(screen.queryByRole('heading', { name: /执行中/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /已有 Claim · 正在处理/ })).not.toBeInTheDocument()
     expect(screen.getByText('任务 1')).toBeInTheDocument()
     expect(screen.getByText('任务 2')).toBeInTheDocument()
   })

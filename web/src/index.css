@@ -201,9 +201,12 @@
   --color-danger: #b4232c;
   --color-danger-subtle: #fcebec;
 
-  --color-status-todo: #2563eb;
-  --color-status-in-progress: #b45309;
-  --color-status-in-review: #8a5a05;
+  --color-status-backlog: #64748b;
+  --color-status-ready: #475569;
+  --color-status-todo: #475569;
+  --color-status-in-progress: #2563eb;
+  --color-status-in-review: #7c3aed;
+  --color-status-blocked: #b45309;
   --color-status-done: #0f766e;
   --color-status-cancelled: #b4232c;
 

@@ -412,7 +412,7 @@ export default function TaskDetail({
       {task.blocked && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-md bg-status-in-progress/10 px-3 py-2 text-sm text-status-in-progress"
+          className="flex items-start gap-2 rounded-md bg-status-blocked/10 px-3 py-2 text-sm text-status-blocked"
         >
           <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>

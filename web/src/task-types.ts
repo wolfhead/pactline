@@ -70,6 +70,21 @@ export interface TaskMilestoneRef {
   name: string
 }
 
+export interface TaskActiveClaim {
+  id: string
+  stage: TaskClaimStage
+  claimed_by: Actor
+  subject_user_id: string
+  token_name?: string
+  client_kind: string
+  updated_at: string
+}
+
+export interface TaskActiveIssue {
+  id: string
+  issue_type: IssueThreadType
+}
+
 export interface TaskRelationRef {
   id: string
   number: number
@@ -89,6 +104,8 @@ export interface Task {
   description: string
   phase: TaskPhase
   activity?: TaskActivityState | null
+  active_claim?: TaskActiveClaim | null
+  active_issue?: TaskActiveIssue | null
   review_cycle: number
   active_issue_thread_id?: string | null
   main_thread_id: string

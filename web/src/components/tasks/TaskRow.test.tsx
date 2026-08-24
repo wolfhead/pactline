@@ -77,7 +77,37 @@ describe('TaskRow', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('status', { name: '执行中 · 等待解决' })).toBeVisible()
+    expect(screen.getByRole('status', { name: '执行中 · 阻塞中' })).toBeVisible()
+  })
+
+  it('shows an Agent Claim as ownership context without inventing another status', () => {
+    renderRow({
+      phase: 'in_progress',
+      activity: 'working',
+      active_claim: {
+        id: 'claim-1',
+        stage: 'execution',
+        claimed_by: { type: 'agent', ref: 'codex-session-1' },
+        subject_user_id: 'u1',
+        token_name: 'Pactline Fleet',
+        client_kind: 'codex',
+        updated_at: '2026-08-24T10:00:00Z',
+      },
+    })
+
+    expect(screen.getByText('Codex 托管中')).toBeVisible()
+    expect(screen.getByRole('status', { name: '执行中 · 正在处理' })).toBeVisible()
+  })
+
+  it('names the active Issue type when work is blocked', () => {
+    renderRow({
+      phase: 'in_review',
+      activity: 'needs_resolution',
+      active_issue: { id: 'issue-1', issue_type: 'decision_required' },
+    })
+
+    expect(screen.getByText('决策阻塞')).toBeVisible()
+    expect(screen.getByRole('status', { name: '验收中 · 阻塞中' })).toBeVisible()
   })
 
   it('does not expose phase as an arbitrary optimistic patch', () => {

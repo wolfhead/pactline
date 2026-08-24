@@ -499,6 +499,31 @@ func taskFromDomain(task store.TaskWithRelations) generated.Task {
 			generated.TaskActivityState(task.Task.Activity),
 		)
 	}
+	if task.ActiveClaim != nil {
+		claimedBy := domain.Actor{
+			Type:   task.ActiveClaim.ClaimedByType,
+			UserID: task.ActiveClaim.ClaimedByUserID,
+			Ref:    task.ActiveClaim.ClaimedByRef,
+		}
+		activeClaim := generated.TaskActiveClaim{
+			ID:            task.ActiveClaim.ID,
+			Stage:         generated.TaskClaimStage(task.ActiveClaim.Stage),
+			ClaimedBy:     actorFromDomain(claimedBy),
+			SubjectUserID: task.ActiveClaim.SubjectUserID,
+			ClientKind:    task.ActiveClaim.ClientKind,
+			UpdatedAt:     task.ActiveClaim.UpdatedAt,
+		}
+		if task.ActiveClaim.TokenName != "" {
+			activeClaim.TokenName = generated.NewOptString(task.ActiveClaim.TokenName)
+		}
+		out.ActiveClaim = generated.NewOptTaskActiveClaim(activeClaim)
+	}
+	if task.ActiveIssue != nil {
+		out.ActiveIssue = generated.NewOptTaskActiveIssue(generated.TaskActiveIssue{
+			ID:        task.ActiveIssue.ID,
+			IssueType: generated.IssueThreadType(task.ActiveIssue.IssueType),
+		})
+	}
 	if task.Task.ActiveIssueThreadID != nil {
 		out.ActiveIssueThreadID = generated.NewOptUUID(*task.Task.ActiveIssueThreadID)
 	}
