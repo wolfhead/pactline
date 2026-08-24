@@ -406,53 +406,55 @@ export default function TaskThreads({
         <form
           onSubmit={(event) => void submit(event)}
           aria-label="添加时间线内容"
-          className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-3 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 sm:p-4"
+          className="min-w-0"
         >
-          <div className="basis-full">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <h4 className="text-sm font-semibold text-fg">添加到时间线</h4>
-              <p className="text-xs text-fg-muted">支持 Markdown：标题、列表、链接、引用与代码块</p>
-            </div>
-          </div>
+          <h4 className="mb-2 text-sm font-semibold text-fg">添加评论</h4>
           {replyTarget && (
-            <div className="flex basis-full items-center justify-between gap-2 rounded-md bg-accent-subtle px-3 py-2 text-xs text-fg">
+            <div className="mb-2 flex min-w-0 items-center justify-between gap-2 rounded-md bg-accent-subtle px-3 py-2 text-xs text-fg">
               <span className="min-w-0 truncate">正在回复：{replyTarget.body || '这条消息'}</span>
               <button type="button" onClick={() => setReplyToID('')} className="shrink-0 font-medium text-accent hover:underline">取消回复</button>
             </div>
           )}
-          {selected?.role === 'main' && (
-            <label className="grid shrink-0 gap-1 text-xs text-fg-muted">
-              类型
-              <select
-                aria-label="Thread Item 类型"
-                value={composerKind}
-                onChange={(event) => setComposerKind(event.target.value as 'message' | 'progress')}
-                className="rounded-md border border-border-strong bg-surface px-2 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
-              >
-                <option value="message">讨论</option>
-                <option value="progress">进展</option>
-              </select>
-            </label>
-          )}
-          <div className="min-w-0 basis-64 flex-1">
-            <MarkdownComposer
-              value={body}
-              onChange={setBody}
-              ariaLabel="向当前 Thread 发送消息"
-              placeholder="补充上下文、进展或讨论…"
-              rows={3}
-              disabled={busy}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={!body.trim() || busy}
-            aria-label="发送消息"
-            className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-white hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Send className="size-4" aria-hidden="true" />
-          </button>
-          {actionError && <p role="alert" className="basis-full text-sm text-danger">{actionError}</p>}
+          <MarkdownComposer
+            value={body}
+            onChange={setBody}
+            ariaLabel="向当前 Thread 发送消息"
+            placeholder="留下评论，补充上下文、进展或讨论…"
+            rows={5}
+            disabled={busy}
+            textareaClassName="min-h-32 sm:min-h-36"
+            footer={(
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {selected?.role === 'main' && (
+                    <label className="flex shrink-0 items-center gap-2 text-xs text-fg-muted">
+                      <span>类型</span>
+                      <select
+                        aria-label="Thread Item 类型"
+                        value={composerKind}
+                        onChange={(event) => setComposerKind(event.target.value as 'message' | 'progress')}
+                        className="h-8 rounded-md border border-border-strong bg-surface px-2 text-sm text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                      >
+                        <option value="message">讨论</option>
+                        <option value="progress">进展</option>
+                      </select>
+                    </label>
+                  )}
+                  <span className="text-xs text-fg-muted">支持 GitHub Flavored Markdown</span>
+                </div>
+                <button
+                  type="submit"
+                  disabled={!body.trim() || busy}
+                  aria-label="发送评论"
+                  className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                >
+                  <Send className="size-4" aria-hidden="true" />
+                  {busy ? '发送中…' : '发送评论'}
+                </button>
+              </div>
+            )}
+          />
+          {actionError && <p role="alert" className="mt-2 text-sm text-danger">{actionError}</p>}
         </form>
       ) : selected && (
         <p className="border-t border-border pt-3 text-xs text-fg-muted">Issue 已解决，内容保持不可变；结论已合并到 Main Thread。</p>

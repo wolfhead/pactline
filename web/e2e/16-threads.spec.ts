@@ -14,12 +14,12 @@ test('Main Thread messages can be created, edited, and tombstoned', async ({
   await page.goto(`/tasks/${task.number}`)
   await switchIdentity(page, USERS.engineerC.id)
 
-  const thread = page.getByRole('region', { name: '任务 Thread' })
+  const thread = page.getByRole('region', { name: '工作时间线' })
   await expect(thread.getByRole('tab', { name: 'Main' })).toHaveAttribute('aria-selected', 'true')
-  await expect(thread.getByText('这个 Thread 还没有内容。')).toBeVisible()
+  await expect(thread.getByText('创建了任务，初始状态为「待办」')).toBeVisible()
 
   await thread.getByLabel('向当前 Thread 发送消息').fill('First Main Thread message')
-  await thread.getByRole('button', { name: '发送消息' }).click()
+  await thread.getByRole('button', { name: '发送评论' }).click()
   await expect(thread.getByText('First Main Thread message', { exact: true })).toBeVisible()
 
   await thread.getByLabel('Thread Item 类型').selectOption('progress')
@@ -38,7 +38,7 @@ this-is-a-long-code-line-that-must-scroll-inside-the-task-detail-column-without-
   await thread.getByRole('tab', { name: '预览' }).click()
   await expect(thread.getByRole('heading', { name: 'Verification', level: 2 })).toBeVisible()
   await expect(thread.getByRole('table')).toBeVisible()
-  await thread.getByRole('button', { name: '发送消息' }).click()
+  await thread.getByRole('button', { name: '发送评论' }).click()
   const progress = thread.getByRole('article').filter({ hasText: 'Implementation is verified' })
   await expect(progress.getByRole('heading', { name: 'Verification', level: 2 })).toBeVisible()
   await expect(progress.getByRole('region', { name: '代码块' })).toBeVisible()
@@ -54,7 +54,7 @@ this-is-a-long-code-line-that-must-scroll-inside-the-task-detail-column-without-
   await expect(thread.getByText('Edited Main Thread message', { exact: true })).toBeVisible()
 
   await page.reload()
-  const reloadedThread = page.getByRole('region', { name: '任务 Thread' })
+  const reloadedThread = page.getByRole('region', { name: '工作时间线' })
   const reloadedMessage = reloadedThread.getByRole('article').filter({ hasText: 'Edited Main Thread message' })
   await expect(reloadedMessage).toBeVisible()
   await reloadedMessage.getByRole('button', { name: '删除' }).click()
