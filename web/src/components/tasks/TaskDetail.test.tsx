@@ -317,7 +317,7 @@ const result = 'safe';
 
     const composer = await screen.findByRole('textbox', { name: '向当前 Thread 发送消息' })
     fireEvent.change(composer, { target: { value: '补充复现日志。' } })
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
 
     await waitFor(() => expect(workflowApi.createThreadMessage).toHaveBeenCalledWith(
       MAIN_THREAD.id,
@@ -429,7 +429,7 @@ const result = 'safe';
     fireEvent.change(screen.getByRole('textbox', { name: '向当前 Thread 发送消息' }), {
       target: { value: '实现和定向测试已完成。' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
 
     await waitFor(() => expect(workflowApi.createThreadMessage).toHaveBeenCalledWith(
       MAIN_THREAD.id,
@@ -450,7 +450,7 @@ const result = 'safe';
 
     const composer = await screen.findByRole('textbox', { name: '向当前 Thread 发送消息' })
     fireEvent.change(composer, { target: { value: '第一条消息' } })
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
     fireEvent.change(composer, { target: { value: '下一条草稿' } })
 
     finishSending({
@@ -467,6 +467,6 @@ const result = 'safe';
 
     await screen.findByText('第一条消息')
     expect(composer).toHaveValue('下一条草稿')
-    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '发送评论' })).toBeEnabled()
   })
 })

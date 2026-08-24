@@ -59,4 +59,20 @@ describe('MarkdownComposer', () => {
     expect(screen.getByRole('tab', { name: '编写' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('textbox', { name: 'Thread Markdown' })).toHaveValue('')
   })
+
+  it('keeps contextual actions inside the same editor surface', () => {
+    const { container } = render(
+      <MarkdownComposer
+        value=""
+        onChange={() => {}}
+        ariaLabel="Thread Markdown"
+        footer={<button type="button">Post comment</button>}
+      />,
+    )
+
+    const composer = container.querySelector('[data-markdown-composer]')!
+    expect(composer).toContainElement(screen.getByRole('tablist', { name: 'Markdown 编辑模式' }))
+    expect(composer).toContainElement(screen.getByRole('button', { name: 'Post comment' }))
+    expect(container.querySelector('[data-markdown-composer-footer]')).toBeVisible()
+  })
 })

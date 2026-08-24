@@ -26,7 +26,7 @@ export default function TaskPage() {
           返回任务集合
         </Link>
       </header>
-      <div className="mx-auto w-full min-w-0 max-w-6xl">
+      <div data-task-page-canvas className="mx-auto w-full min-w-0 max-w-[104rem]">
         {taskNumber === null ? (
           <section role="alert" className="p-5 text-sm text-danger">
             任务编号无效。

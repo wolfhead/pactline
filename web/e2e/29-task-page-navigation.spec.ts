@@ -67,6 +67,28 @@ const viewport = { desktop: 1440, mobile: 390 };
   archived_at: null,
 }
 
+const MAIN_THREAD = {
+  id: '00000000-0000-4000-8000-000000001142',
+  task_id: TASK.id,
+  role: 'main',
+  version: 1,
+  created_at: TASK.created_at,
+  updated_at: TASK.updated_at,
+}
+
+const LONG_CODE_CHANGE = {
+  id: '00000000-0000-4000-8000-000000000242',
+  project_repository_id: '00000000-0000-4000-8000-000000000241',
+  provider: 'github',
+  repository_url: 'https://github.com/example-organization/deliberately-long-repository-name-for-overflow-verification',
+  kind: 'pull_request',
+  change_number: 142,
+  web_url: 'https://github.com/example-organization/deliberately-long-repository-name-for-overflow-verification/pull/142',
+  linked_by: { type: 'user', user_id: USER.id },
+  linked_through_claim_id: '00000000-0000-4000-8000-000000000240',
+  linked_at: TASK.updated_at,
+}
+
 const BACKLOG_TASK = {
   ...TASK,
   id: '00000000-0000-4000-8000-000000000143',
@@ -164,8 +186,20 @@ async function mockApplication(page: import('@playwright/test').Page) {
       await json({ items: [] })
       return
     }
-    if (/^\/api\/v1\/tasks\/(142|143)\/code-changes$/.test(url.pathname)) {
+    if (url.pathname === '/api/v1/tasks/142/code-changes') {
+      await json({ active_links: [LONG_CODE_CHANGE] })
+      return
+    }
+    if (url.pathname === '/api/v1/tasks/143/code-changes') {
       await json({ active_links: [] })
+      return
+    }
+    if (url.pathname === '/api/v1/tasks/142/threads') {
+      await json({ items: [MAIN_THREAD] })
+      return
+    }
+    if (url.pathname === `/api/v1/threads/${MAIN_THREAD.id}/items`) {
+      await json({ items: [] })
       return
     }
     if (/^\/api\/v1\/tasks\/(142|143)\//.test(url.pathname)) {
@@ -232,6 +266,10 @@ test('standalone Task navigation preserves all three collection sources and resp
   await expect(page.getByRole('region', { name: '代码块' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Unsafe HTML' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: '当前工作' })).toBeVisible()
+  const composer = page.getByRole('form', { name: '添加时间线内容' })
+  await expect(composer).toBeVisible()
+  await expect(composer.getByRole('button', { name: '发送评论' })).toBeVisible()
+  await expect(composer.locator('[data-markdown-composer-footer]')).toBeVisible()
   expect(await taskBody.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThanOrEqual(780)
   expect(await taskSidebar.evaluate((element) => getComputedStyle(element).position)).toBe('sticky')
   expect(await page.getByText('任务阶段', { exact: true }).evaluate(
@@ -243,6 +281,18 @@ test('standalone Task navigation preserves all three collection sources and resp
   await expect.poll(() => taskSidebar.evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(scrollportTop)
   expect(await taskSidebar.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThanOrEqual(scrollportTop + 81)
   await appScrollport.evaluate((element) => { element.scrollTop = 0 })
+
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  const taskCanvas = page.locator('[data-task-page-canvas]')
+  expect(await taskCanvas.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(1500)
+  expect(await taskBody.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(1100)
+  expect(await taskSidebar.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(340)
+  expect(await taskSidebar.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  expect(await taskSidebar.evaluate((element) => (
+    [...element.querySelectorAll<HTMLElement>('*')].every((child) => (
+      child.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1
+    ))
+  ))).toBe(true)
   await testInfo.attach('task-page-desktop', {
     body: await page.screenshot(),
     contentType: 'image/png',

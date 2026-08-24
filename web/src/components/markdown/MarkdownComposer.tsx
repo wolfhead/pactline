@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import MarkdownContent from './MarkdownContent'
 
 interface MarkdownComposerProps {
@@ -9,6 +10,9 @@ interface MarkdownComposerProps {
   rows?: number
   autoFocus?: boolean
   disabled?: boolean
+  className?: string
+  textareaClassName?: string
+  footer?: ReactNode
 }
 
 export default function MarkdownComposer({
@@ -19,6 +23,9 @@ export default function MarkdownComposer({
   rows = 3,
   autoFocus = false,
   disabled = false,
+  className,
+  textareaClassName,
+  footer,
 }: MarkdownComposerProps) {
   const [mode, setMode] = useState<'write' | 'preview'>('write')
   const previousValue = useRef(value)
@@ -34,7 +41,13 @@ export default function MarkdownComposer({
   }, [value])
 
   return (
-    <div className="overflow-hidden rounded-md border border-border-strong bg-surface focus-within:border-accent">
+    <div
+      data-markdown-composer
+      className={cn(
+        'overflow-hidden rounded-md border border-border-strong bg-surface transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15',
+        className,
+      )}
+    >
       <div role="tablist" aria-label="Markdown 编辑模式" className="flex border-b border-border bg-surface-subtle px-1 pt-1">
         <ModeTab
           selected={mode === 'write'}
@@ -62,7 +75,11 @@ export default function MarkdownComposer({
             rows={rows}
             autoFocus={autoFocus}
             disabled={disabled}
-            className="block w-full resize-y bg-surface px-3 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:opacity-60"
+            data-markdown-input
+            className={cn(
+              'block w-full resize-y bg-surface px-3 py-3 text-sm leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:opacity-60',
+              textareaClassName,
+            )}
           />
         </div>
       ) : (
@@ -70,6 +87,12 @@ export default function MarkdownComposer({
           {value.trim()
             ? <MarkdownContent source={value} />
             : <p className="text-sm text-fg-muted">输入 Markdown 后可在这里预览。</p>}
+        </div>
+      )}
+
+      {footer && (
+        <div data-markdown-composer-footer className="border-t border-border bg-surface-subtle px-3 py-2.5">
+          {footer}
         </div>
       )}
     </div>

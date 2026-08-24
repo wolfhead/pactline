@@ -147,7 +147,7 @@ describe("TaskCodeChanges", () => {
     render(<TaskCodeChanges task={{ ...TASK, phase: "in_review" } as Task} onChanged={vi.fn()} />);
     expect(await screen.findByText("提交后有新提交")).toBeInTheDocument();
     expect(screen.getByText(/冻结 打开 \/ abcdef12 · 当前 打开 \/ fedcba98/)).toBeInTheDocument();
-    expect(screen.getAllByText(/GitLab · gitlab\.example\/team\/app · !42/)).toHaveLength(2);
+    expect(screen.getAllByText(/GitLab · !42 · gitlab\.example\/team\/app/)).toHaveLength(2);
     expect(screen.queryByLabelText("Pull Request 或 Merge Request 地址")).not.toBeInTheDocument();
   });
 
@@ -158,6 +158,8 @@ describe("TaskCodeChanges", () => {
     render(<TaskCodeChanges task={TASK} onChanged={vi.fn()} />);
 
     expect(await screen.findByText(/Provider 未验证 · 链接已保存/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /GitLab · !42 · gitlab\.example\/team\/app/ })).toHaveAttribute("href", LINK.web_url);
+    expect(screen.queryByText(LINK.web_url)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "取消关联" })).toBeInTheDocument();
   });
 });

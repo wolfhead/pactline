@@ -62,27 +62,48 @@ function codeChangeState(state: keyof typeof CODE_CHANGE_STATE_LABELS, draft: bo
   return `${CODE_CHANGE_STATE_LABELS[state]}${draft ? " · 草稿" : ""}`;
 }
 
+function codeChangeLabel({
+  provider,
+  repository,
+  kind,
+  changeNumber,
+  title,
+}: {
+  provider: TaskCodeChange["provider"];
+  repository: string;
+  kind: TaskCodeChange["kind"];
+  changeNumber: number;
+  title?: string;
+}) {
+  const symbol = kind === "pull_request" ? "#" : "!";
+  const identity = `${providerLabel(provider)} · ${symbol}${changeNumber} · ${repositoryLabel(repository)}`;
+  return title ? `${identity} · ${title}` : identity;
+}
+
 function CodeChangeRow({ codeChange, canUnlink, onUnlink }: { codeChange: TaskCodeChange; canUnlink: boolean; onUnlink: () => void }) {
   const evidence = codeChange.provider_evidence;
   const verification = codeChange.provider_verification;
-  const symbol = codeChange.kind === "pull_request" ? "#" : "!";
+  const label = codeChangeLabel({
+    provider: codeChange.provider,
+    repository: codeChange.repository_url,
+    kind: codeChange.kind,
+    changeNumber: codeChange.change_number,
+    title: evidence?.title,
+  });
   return (
-    <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+    <li className="flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0">
       <GitMerge className="mt-0.5 size-4 shrink-0 text-secondary" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <a href={codeChange.web_url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-sm font-medium text-accent hover:underline">
-          <span className="truncate">
-            {providerLabel(codeChange.provider)} · {repositoryLabel(codeChange.repository_url)} · {symbol}
-            {codeChange.change_number} {evidence?.title || codeChange.web_url}
-          </span>
+        <a href={codeChange.web_url} target="_blank" rel="noreferrer" title={label} className="inline-grid max-w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-1 text-sm font-medium text-accent hover:underline">
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{label}</span>
           <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
         </a>
         {evidence ? (
-          <p className="mt-1 text-xs leading-5 text-fg-muted">
+          <p className="mt-1 text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
             {codeChangeState(evidence.state, evidence.draft)} · {evidence.source_branch} → {evidence.target_branch} · {shortSHA(evidence.head_sha)} · {verification ? VERIFICATION_LABELS[verification.status] : "Provider 已验证"}，证据更新于 {observedAt(evidence.observed_at)}
           </p>
         ) : (
-          <p className="mt-1 text-xs leading-5 text-fg-muted">
+          <p className="mt-1 text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
             {verification ? VERIFICATION_LABELS[verification.status] : "Provider 未验证"} · 链接已保存，不影响任务提交与验收
           </p>
         )}
@@ -180,7 +201,7 @@ export default function TaskCodeChanges({ task, onChanged }: { task: Task; onCha
   }
 
   return (
-    <section aria-labelledby="task-delivery-title" className="border-t border-border pt-4">
+    <section aria-labelledby="task-delivery-title" className="min-w-0 border-t border-border pt-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 id="task-delivery-title" className="text-sm font-medium text-fg">
@@ -216,7 +237,7 @@ export default function TaskCodeChanges({ task, onChanged }: { task: Task; onCha
       )}
 
       {delivery?.review && (
-        <div className="mt-4 rounded-lg bg-surface-subtle p-3">
+        <div className="mt-4 min-w-0 rounded-lg bg-surface-subtle p-3">
           <p className="text-xs font-semibold text-fg">第 {delivery.review.review_cycle} 轮提交执行快照</p>
           {delivery.review.code_changes.length === 0 ? (
             <p className="mt-2 text-xs text-fg-muted">本轮完成执行时没有关联代码变更。</p>
@@ -226,15 +247,20 @@ export default function TaskCodeChanges({ task, onChanged }: { task: Task; onCha
                 const frozenEvidence = snapshot.provider_evidence;
                 const currentEvidence = current?.provider_evidence;
                 return (
-                <li key={snapshot.task_code_change_id} className="py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <a href={snapshot.web_url} target="_blank" rel="noreferrer" className="text-sm font-medium text-accent hover:underline">
-                      {providerLabel(snapshot.provider)} · {repositoryLabel(snapshot.web_url)} · {snapshot.kind === "pull_request" ? "#" : "!"}
-                      {snapshot.change_number} {frozenEvidence?.title || snapshot.web_url}
+                <li key={snapshot.task_code_change_id} className="min-w-0 py-2.5 first:pt-0 last:pb-0">
+                  <div className="grid min-w-0 gap-2">
+                    <a href={snapshot.web_url} target="_blank" rel="noreferrer" className="line-clamp-2 min-w-0 text-sm font-medium text-accent hover:underline [overflow-wrap:anywhere]">
+                      {codeChangeLabel({
+                        provider: snapshot.provider,
+                        repository: snapshot.web_url,
+                        kind: snapshot.kind,
+                        changeNumber: snapshot.change_number,
+                        title: frozenEvidence?.title,
+                      })}
                     </a>
-                    <span className={`rounded-full px-2 py-0.5 text-xs ${comparison === "unchanged" || comparison === "merged" ? "bg-secondary-subtle text-secondary" : comparison === "unverified" ? "bg-surface text-fg-muted" : "bg-warning/10 text-warning"}`}>{COMPARISON_LABELS[comparison]}</span>
+                    <span className={`w-fit rounded-full px-2 py-0.5 text-xs ${comparison === "unchanged" || comparison === "merged" ? "bg-secondary-subtle text-secondary" : comparison === "unverified" ? "bg-surface text-fg-muted" : "bg-warning/10 text-warning"}`}>{COMPARISON_LABELS[comparison]}</span>
                   </div>
-                  <p className="mt-1 text-xs text-fg-muted">
+                  <p className="mt-1 text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
                     {frozenEvidence ? `冻结 ${codeChangeState(frozenEvidence.state, frozenEvidence.draft)} / ${shortSHA(frozenEvidence.head_sha)} · ` : "冻结链接 · Provider 未验证 · "}
                     当前 {current ? currentEvidence ? `${codeChangeState(currentEvidence.state, currentEvidence.draft)} / ${shortSHA(currentEvidence.head_sha)}` : "Provider 未验证" : "链接已移除"}
                     {frozenEvidence ? ` · 证据快照于 ${observedAt(frozenEvidence.observed_at)}` : ""}

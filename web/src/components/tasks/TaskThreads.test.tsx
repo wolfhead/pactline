@@ -116,7 +116,7 @@ describe('TaskThreads', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '向当前 Thread 发送消息' }), {
       target: { value: 'Reply body' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
 
     await waitFor(() => expect(workflowApi.createThreadMessage).toHaveBeenCalledWith(
       MAIN_THREAD.id,
@@ -171,7 +171,7 @@ describe('TaskThreads', () => {
     const issueComposer = await screen.findByRole('textbox', { name: '向当前 Thread 发送消息' })
     expect(screen.queryByLabelText('Thread Item 类型')).not.toBeInTheDocument()
     fireEvent.change(issueComposer, { target: { value: 'Issue reply' } })
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
     await waitFor(() => expect(workflowApi.createThreadMessage).toHaveBeenCalledWith(
       OPEN_ISSUE.id,
       'Issue reply',
@@ -218,10 +218,10 @@ describe('TaskThreads', () => {
     const composer = await screen.findByRole('textbox', { name: '向当前 Thread 发送消息' })
     fireEvent.change(screen.getByLabelText('Thread Item 类型'), { target: { value: 'progress' } })
     fireEvent.change(composer, { target: { value: 'Send after retry' } })
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('发送失败：send unavailable')
     expect(composer).toHaveValue('Send after retry')
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送评论' }))
     expect(await screen.findByText('Send after retry')).toBeVisible()
     expect(composer).toHaveValue('')
     expect(workflowApi.createThreadMessage).toHaveBeenLastCalledWith(

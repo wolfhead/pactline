@@ -552,7 +552,7 @@ export default function TaskDetail({
 
   if (variant === 'page') {
     const mainContent = (
-      <section role="region" aria-label="任务正文" className="grid min-w-0 max-w-[75ch] content-start gap-8">
+      <section role="region" aria-label="任务正文" className="grid min-w-0 content-start gap-8">
         {brief}
         <section data-task-acceptance-section aria-label="任务验收" className="min-w-0 border-t border-border pt-6">
           {acceptance}
@@ -617,7 +617,7 @@ export default function TaskDetail({
           <div className="mt-4 grid gap-2">{feedback}</div>
         </header>
 
-        <div className="mt-8 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-10">
+        <div className="mt-8 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-10 2xl:grid-cols-[minmax(0,1fr)_22rem]">
           {desktopLayout ? (
             <>
               {mainContent}
