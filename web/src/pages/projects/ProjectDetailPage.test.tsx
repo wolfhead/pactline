@@ -607,6 +607,32 @@ describe('ProjectDetailPage', () => {
     expect(projectsApi.getProject).toHaveBeenCalledTimes(2)
   })
 
+  it('does not claim completion state was refreshed when the success refresh fails', async () => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject)
+      .mockResolvedValueOnce(ready)
+      .mockRejectedValueOnce(new Error('refresh unavailable'))
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockResolvedValue(ready.milestones[0])
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText(
+      '里程碑操作已提交，但无法加载最新状态。请刷新页面后确认。',
+    )).toHaveAttribute('role', 'alert')
+    expect(screen.queryByText('里程碑已完成，最新状态已加载。')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+  })
+
   it.each([
     {
       label: 'domain conflict',
@@ -649,6 +675,62 @@ describe('ProjectDetailPage', () => {
     } else {
       expect(screen.queryByRole('button', { name: '完成里程碑' })).not.toBeInTheDocument()
     }
+  })
+
+  it.each([
+    {
+      label: 'domain conflict',
+      problem: new ProblemError(409, 'CONFLICT', 'request-409'),
+      feedback: '后端拒绝完成，但无法加载最新状态。请刷新页面后确认当前阻塞原因。',
+    },
+    {
+      label: 'version conflict',
+      problem: new ProblemError(412, 'VERSION_CONFLICT', 'request-412'),
+      feedback: '里程碑已被其他用户或 Agent 更新，但无法加载最新状态。请刷新页面后确认。',
+    },
+  ])('keeps completion blocked when refresh fails after a $label', async ({ problem, feedback }) => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject)
+      .mockResolvedValueOnce(ready)
+      .mockRejectedValueOnce(new Error('refresh unavailable'))
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockRejectedValue(problem)
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText(feedback)).toHaveAttribute('role', 'alert')
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+  })
+
+  it('uses a stable completion fallback for an unknown lifecycle error', async () => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject).mockResolvedValue(ready)
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockRejectedValue({ failure: 'opaque' })
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText(
+      '完成失败：暂时无法完成里程碑，请稍后重试。',
+    )).toHaveAttribute('role', 'alert')
   })
 
   it('updates Milestone task counts when the task composer creates a task', async () => {

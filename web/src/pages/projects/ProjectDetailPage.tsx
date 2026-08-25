@@ -72,6 +72,10 @@ const ACTIVITY_LABELS: Record<string, string> = {
   milestone_reopened: '重新开启了里程碑',
 }
 
+function errorMessage(reason: unknown, fallback: string): string {
+  return reason instanceof Error && reason.message.trim() ? reason.message : fallback
+}
+
 export default function ProjectDetailPage({ view = 'workspace' }: { view?: ProjectView }) {
   const number = Number(useParams().number)
   const selectedMilestoneID = useParams().milestoneID
@@ -86,7 +90,7 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
   const reloadRequestRef = useRef(0)
   const isPlatformAdmin = actor?.platform_role === 'ADMIN' && !impersonation
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<boolean> => {
     const requestID = ++reloadRequestRef.current
     setError('')
     try {
@@ -94,7 +98,7 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
         getProject(number),
         listProjectMembers(number),
       ])
-      if (requestID !== reloadRequestRef.current) return
+      if (requestID !== reloadRequestRef.current) return false
       // Dependent versioned actions may become clickable as soon as reload
       // resolves. Commit the new aggregate versions before returning so a
       // fast follow-up action never submits the stale ETags from the previous
@@ -103,10 +107,12 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
         setDetail(loaded)
         setMemberships(loadedMemberships)
       })
+      return true
     } catch (reason) {
       if (requestID === reloadRequestRef.current) {
-        setError((reason as Error).message)
+        setError(errorMessage(reason, '暂时无法加载项目，请稍后重试。'))
       }
+      return false
     }
   }, [number])
 
@@ -129,15 +135,16 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
     setMutationPending(true)
     try {
       await operation()
-      await reload()
-      return true
+      return await reload()
     } catch (reason) {
       if (reason instanceof ProblemError && reason.code === 'VERSION_CONFLICT') {
-        await reload()
-        setError('内容已被其他用户或 Agent 更新，已加载最新版本。')
+        const refreshed = await reload()
+        setError(refreshed
+          ? '内容已被其他用户或 Agent 更新，已加载最新版本。'
+          : '内容已被其他用户或 Agent 更新，但无法加载最新版本。请刷新页面后重试。')
         return false
       }
-      setError((reason as Error).message)
+      setError(errorMessage(reason, '操作失败，请稍后重试。'))
       return false
     } finally {
       setMutationPending(false)
@@ -275,7 +282,9 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
               projectVersion={project.version}
               canManage={canManageProject}
               archived={Boolean(project.archived_at)}
-              onChanged={reload}
+              onChanged={async () => {
+                await reload()
+              }}
             />
           </div>
         )}
@@ -359,7 +368,7 @@ function Milestones({
   users: UserRef[]
   defaultOwnerID: string
   onMutate: (operation: () => Promise<unknown>) => Promise<boolean>
-  onReload: () => Promise<void>
+  onReload: () => Promise<boolean>
   onTaskCreated: (task: Task) => void
 }) {
   const project = detail.project
@@ -368,6 +377,7 @@ function Milestones({
   const [acceptanceOpen, setAcceptanceOpen] = useState(false)
   const [acceptanceMutationPending, setAcceptanceMutationPending] = useState(false)
   const [completionPending, setCompletionPending] = useState(false)
+  const [completionStateUnknown, setCompletionStateUnknown] = useState(false)
   const [completionFeedback, setCompletionFeedback] = useState<{
     kind: 'success' | 'error'
     message: string
@@ -387,6 +397,7 @@ function Milestones({
     setAcceptanceOpen(false)
     setAcceptanceMutationPending(false)
     setCompletionPending(false)
+    setCompletionStateUnknown(false)
     setCompletionFeedback(null)
   }, [selected?.id])
   useEffect(() => {
@@ -426,6 +437,7 @@ function Milestones({
     const completeMilestone = async () => {
       if (!readiness.canComplete || completionPending) return
       setCompletionPending(true)
+      setCompletionStateUnknown(false)
       setCompletionFeedback(null)
       try {
         await applyMilestoneLifecycle(
@@ -435,21 +447,34 @@ function Milestones({
           selected.version,
           'complete',
         )
-        await onReload()
-        setCompletionFeedback({ kind: 'success', message: '里程碑已完成，最新状态已加载。' })
-      } catch (reason) {
-        if (reason instanceof ProblemError && (reason.status === 409 || reason.status === 412)) {
-          await onReload()
+        const refreshed = await onReload()
+        if (refreshed) {
+          setCompletionFeedback({ kind: 'success', message: '里程碑已完成，最新状态已加载。' })
+        } else {
+          setCompletionStateUnknown(true)
           setCompletionFeedback({
             kind: 'error',
-            message: reason.status === 412 || reason.code === 'VERSION_CONFLICT'
-              ? '里程碑已被其他用户或 Agent 更新，已加载最新状态，请重新确认。'
-              : '后端拒绝完成：当前状态不满足完成条件。已加载最新状态，请按下方提示处理后重试。',
+            message: '里程碑操作已提交，但无法加载最新状态。请刷新页面后确认。',
+          })
+        }
+      } catch (reason) {
+        if (reason instanceof ProblemError && (reason.status === 409 || reason.status === 412)) {
+          const refreshed = await onReload()
+          if (!refreshed) setCompletionStateUnknown(true)
+          setCompletionFeedback({
+            kind: 'error',
+            message: refreshed
+              ? (reason.status === 412 || reason.code === 'VERSION_CONFLICT'
+                  ? '里程碑已被其他用户或 Agent 更新，已加载最新状态，请重新确认。'
+                  : '后端拒绝完成：当前状态不满足完成条件。已加载最新状态，请按下方提示处理后重试。')
+              : (reason.status === 412 || reason.code === 'VERSION_CONFLICT'
+                  ? '里程碑已被其他用户或 Agent 更新，但无法加载最新状态。请刷新页面后确认。'
+                  : '后端拒绝完成，但无法加载最新状态。请刷新页面后确认当前阻塞原因。'),
           })
         } else {
           setCompletionFeedback({
             kind: 'error',
-            message: `完成失败：${(reason as Error).message}`,
+            message: `完成失败：${errorMessage(reason, '暂时无法完成里程碑，请稍后重试。')}`,
           })
         }
       } finally {
@@ -548,9 +573,9 @@ function Milestones({
                 <button
                   type="button"
                   aria-describedby="milestone-completion-guidance"
-                  disabled={!readiness.canComplete || completionPending || acceptanceMutationPending}
+                  disabled={!readiness.canComplete || completionPending || acceptanceMutationPending || completionStateUnknown}
                   onClick={() => void completeMilestone()}
-                  className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {completionPending ? '正在完成…' : '完成里程碑'}
                 </button>
