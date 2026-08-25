@@ -169,4 +169,18 @@ describe('TaskRow', () => {
     // to be nested one div deeper is not what "single line" means.
     expect(title.parentElement).toBe(screen.getByRole('listitem'))
   })
+
+  it.each(['phone', 'xl'] as const)('uses a restrained vertical status rail at the %s tier', (tier) => {
+    const { container } = render(
+      <MemoryRouter>
+        <TaskRow task={{ ...TASK, phase: 'in_review' }} selected={false} tier={tier} users={USERS}
+          onPatch={vi.fn()} onArchive={() => {}} onRestore={() => {}} />
+      </MemoryRouter>,
+    )
+
+    const rail = container.querySelector('[data-status-rail]')
+    expect(rail).toHaveAttribute('data-orientation', 'vertical')
+    expect(rail).toHaveClass('inset-y-1', 'left-0', 'w-1', 'bg-status-in-review')
+    expect(rail).not.toHaveClass('inset-x-3', 'bottom-0', 'h-0.5')
+  })
 })

@@ -183,10 +183,15 @@ export default function TaskRow({
         className={cn(
           'relative flex flex-col gap-1.5 border-b border-border px-3 py-2.5',
           task.activity === 'needs_resolution' && !selected && 'bg-status-blocked/5',
-          selected && 'bg-accent-subtle shadow-[inset_3px_0_0_var(--color-accent)]',
+          selected && 'bg-accent-subtle',
         )}
       >
-        <span aria-hidden="true" className={cn('absolute inset-x-3 bottom-0 h-0.5', statusRailClass)} />
+        <span
+          aria-hidden="true"
+          data-status-rail
+          data-orientation="vertical"
+          className={cn('absolute inset-y-1 left-0 w-1 rounded-r-sm', statusRailClass)}
+        />
         <div className="flex items-start justify-between gap-2">
           <Link
             to={href}
@@ -245,10 +250,15 @@ export default function TaskRow({
       className={cn(
         'relative flex h-11 items-center gap-2 border-b border-border px-3',
         task.activity === 'needs_resolution' && !selected && 'bg-status-blocked/5',
-        selected && 'bg-accent-subtle shadow-[inset_3px_0_0_var(--color-accent)]',
+        selected && 'bg-accent-subtle',
       )}
     >
-      <span aria-hidden="true" className={cn('absolute inset-x-3 bottom-0 h-0.5', statusRailClass)} />
+      <span
+        aria-hidden="true"
+        data-status-rail
+        data-orientation="vertical"
+        className={cn('absolute inset-y-1 left-0 w-1 rounded-r-sm', statusRailClass)}
+      />
       <span className="w-12 shrink-0 font-mono text-xs text-fg-muted">#{task.number}</span>
       <span className="flex w-4 shrink-0 justify-center text-fg-subtle">
         {task.parent ? (
