@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import ProjectDetailPage from './ProjectDetailPage'
+import { deriveMilestoneCompletionReadiness } from './milestone-completion-readiness'
 import * as acceptanceApi from '@/api/acceptance'
 import * as projectsApi from '@/api/projects'
 import * as tasksApi from '@/api/tasks'
+import { ProblemError } from '@/api/v1/client'
+import type { AcceptanceOutcome } from '@/api/acceptance'
 import type { Milestone, ProjectDetail } from '@/api/projects'
 import type { Task } from '@/task-types'
 
@@ -131,6 +134,45 @@ function milestoneTask(
   }
 }
 
+function acceptanceCriterion(id: string, outcome: AcceptanceOutcome | null) {
+  return {
+    id,
+    version: 1,
+    milestone_id: 'm1',
+    criterion: `Criterion ${id}`,
+    verification_instructions: 'Verify it.',
+    revision: 1,
+    position: 0,
+    current_check: outcome === null ? null : {
+      id: `check-${id}`,
+      criterion_id: id,
+      criterion_revision: 1,
+      outcome,
+      evidence: 'Observed.',
+      checker_type: 'user' as const,
+      checked_by_user_id: 'u1',
+      checked_at: '2026-08-24T00:00:00Z',
+    },
+  }
+}
+
+function milestoneDetail(
+  status: Milestone['status'],
+  tasks: Task[],
+  outcomes: (AcceptanceOutcome | null)[],
+): ProjectDetail {
+  return {
+    ...DETAIL,
+    milestones: [{
+      ...milestone('m1', 'Tonight', status, 0),
+      acceptance_criteria: outcomes.map((outcome, index) => (
+        acceptanceCriterion(`criterion-${index}`, outcome)
+      )),
+    }],
+    tasks,
+  }
+}
+
 const STATUS_DETAIL: ProjectDetail = {
   ...DETAIL,
   milestones: [
@@ -141,6 +183,71 @@ const STATUS_DETAIL: ProjectDetail = {
   ],
   tasks: [{ ...TASK, milestone: { id: 'm-active', name: 'Active delivery' } }],
 }
+
+describe('deriveMilestoneCompletionReadiness', () => {
+  type ReadinessCase = {
+    name: string
+    detail: ProjectDetail
+    expected: Partial<ReturnType<typeof deriveMilestoneCompletionReadiness>>
+  }
+  const cases: ReadinessCase[] = [
+    {
+      name: 'planned milestones cannot complete',
+      detail: milestoneDetail('planned', [], ['passed']),
+      expected: { state: 'planned', canComplete: false },
+    },
+    {
+      name: 'unfinished active tasks block completion while done, cancelled, and archived tasks do not',
+      detail: milestoneDetail('active', [
+        milestoneTask(601, 'm1', 'in_progress'),
+        milestoneTask(602, 'm1', 'done'),
+        milestoneTask(603, 'm1', 'cancelled'),
+        milestoneTask(604, 'm1', 'ready', true),
+      ], ['passed']),
+      expected: { state: 'unfinished_tasks', unfinishedTasks: 1, canComplete: false },
+    },
+    {
+      name: 'an active milestone requires an acceptance criterion',
+      detail: milestoneDetail('active', [], []),
+      expected: {
+        state: 'missing_criteria', activeCriteria: 0, unsatisfiedCriteria: 0, canComplete: false,
+      },
+    },
+    ...(['failed', 'unable', null] as const).map((outcome): ReadinessCase => ({
+      name: `an active milestone treats ${outcome ?? 'unchecked'} acceptance as unsatisfied`,
+      detail: milestoneDetail('active', [], [outcome]),
+      expected: {
+        state: 'waiting_acceptance', activeCriteria: 1, unsatisfiedCriteria: 1, canComplete: false,
+      },
+    })),
+    {
+      name: 'passed and waived acceptance with concluded tasks permits completion',
+      detail: milestoneDetail('active', [
+        milestoneTask(605, 'm1', 'done'),
+        milestoneTask(606, 'm1', 'cancelled'),
+      ], ['passed', 'waived']),
+      expected: {
+        state: 'ready', unfinishedTasks: 0, activeCriteria: 2,
+        unsatisfiedCriteria: 0, satisfiedCriteria: 2, canComplete: true,
+      },
+    },
+    {
+      name: 'completed is a terminal state',
+      detail: milestoneDetail('completed', [], ['passed']),
+      expected: { state: 'completed', canComplete: false },
+    },
+    {
+      name: 'cancelled is a terminal state',
+      detail: milestoneDetail('cancelled', [], ['passed']),
+      expected: { state: 'cancelled', canComplete: false },
+    },
+  ]
+
+  it.each(cases)('$name', ({ detail, expected }) => {
+    expect(deriveMilestoneCompletionReadiness(detail.milestones[0], detail.tasks))
+      .toMatchObject(expected)
+  })
+})
 
 describe('ProjectDetailPage', () => {
   beforeEach(() => {
@@ -401,6 +508,10 @@ describe('ProjectDetailPage', () => {
       .toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByRole('button', { name: /验收 0\/0/ }))
       .toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+    expect(screen.getByText('完成准备度：尚有任务未结束')).toBeVisible()
+    expect(screen.getByText(/1 项任务未结束 · 0\/0 项验收未满足/)).toBeVisible()
 
     const taskLink = await screen.findByRole('link', {
       name: 'Polish compact project workspace',
@@ -416,6 +527,212 @@ describe('ProjectDetailPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('makes waiting acceptance the next action when every task has ended', async () => {
+    vi.mocked(projectsApi.getProject).mockResolvedValue(milestoneDetail(
+      'active',
+      [milestoneTask(601, 'm1', 'done'), milestoneTask(602, 'm1', 'cancelled')],
+      ['failed', null],
+    ))
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('完成准备度：等待验收')).toBeVisible()
+    expect(screen.getByText(/0 项任务未结束 · 2\/2 项验收未满足/)).toBeVisible()
+    expect(screen.getByText('下一步：完成 2 项未满足的验收检查。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '前往验收' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: '前往验收' }))
+
+    expect(screen.getByRole('button', { name: /验收 0\/2/ })).toHaveFocus()
+    expect(screen.getByRole('button', { name: /验收 0\/2/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('enables visible completion when tasks and acceptance are satisfied', async () => {
+    vi.mocked(projectsApi.getProject).mockResolvedValue(milestoneDetail(
+      'active',
+      [milestoneTask(601, 'm1', 'done')],
+      ['passed', 'waived'],
+    ))
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('完成准备度：可以完成')).toBeVisible()
+    expect(screen.getByText(/0 项任务未结束 · 0\/2 项验收未满足/)).toBeVisible()
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '里程碑详情' }))
+      .toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('completes through the existing lifecycle API and reloads the completed milestone', async () => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    const completed = milestoneDetail('completed', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject)
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce(completed)
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockResolvedValue(completed.milestones[0])
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText('里程碑已完成，最新状态已加载。')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('完成准备度：里程碑已完成')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '完成里程碑' })).not.toBeInTheDocument()
+    expect(projectsApi.applyMilestoneLifecycle).toHaveBeenCalledWith(12, 1, 'm1', 1, 'complete')
+    expect(projectsApi.getProject).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not claim completion state was refreshed when the success refresh fails', async () => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject)
+      .mockResolvedValueOnce(ready)
+      .mockRejectedValueOnce(new Error('refresh unavailable'))
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockResolvedValue(ready.milestones[0])
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText(
+      '里程碑操作已提交，但无法加载最新状态。请刷新页面后确认。',
+    )).toHaveAttribute('role', 'alert')
+    expect(screen.queryByText('里程碑已完成，最新状态已加载。')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+  })
+
+  it.each([
+    {
+      label: 'domain conflict',
+      problem: new ProblemError(409, 'CONFLICT', 'request-409'),
+      latest: milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['failed']),
+      feedback: '后端拒绝完成：当前状态不满足完成条件。已加载最新状态，请按下方提示处理后重试。',
+      readiness: '完成准备度：等待验收',
+    },
+    {
+      label: 'version conflict',
+      problem: new ProblemError(412, 'VERSION_CONFLICT', 'request-412'),
+      latest: milestoneDetail('completed', [milestoneTask(601, 'm1', 'done')], ['passed']),
+      feedback: '里程碑已被其他用户或 Agent 更新，已加载最新状态，请重新确认。',
+      readiness: '完成准备度：里程碑已完成',
+    },
+  ])('shows inline feedback and reloads after a $label', async ({ problem, latest, feedback, readiness }) => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject)
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce(latest)
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockRejectedValue(problem)
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(feedback)
+    expect(screen.getByText(readiness)).toBeVisible()
+    expect(projectsApi.getProject).toHaveBeenCalledTimes(2)
+    if (latest.milestones[0].status === 'active') {
+      expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+    } else {
+      expect(screen.queryByRole('button', { name: '完成里程碑' })).not.toBeInTheDocument()
+    }
+  })
+
+  it.each([
+    {
+      label: 'domain conflict',
+      problem: new ProblemError(409, 'CONFLICT', 'request-409'),
+      feedback: '后端拒绝完成，但无法加载最新状态。请刷新页面后确认当前阻塞原因。',
+    },
+    {
+      label: 'version conflict',
+      problem: new ProblemError(412, 'VERSION_CONFLICT', 'request-412'),
+      feedback: '里程碑已被其他用户或 Agent 更新，但无法加载最新状态。请刷新页面后确认。',
+    },
+  ])('keeps completion blocked when refresh fails after a $label', async ({ problem, feedback }) => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject)
+      .mockResolvedValueOnce(ready)
+      .mockRejectedValueOnce(new Error('refresh unavailable'))
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockRejectedValue(problem)
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText(feedback)).toHaveAttribute('role', 'alert')
+    expect(screen.getByRole('button', { name: '完成里程碑' })).toBeDisabled()
+  })
+
+  it('uses a stable completion fallback for an unknown lifecycle error', async () => {
+    const ready = milestoneDetail('active', [milestoneTask(601, 'm1', 'done')], ['passed'])
+    vi.mocked(projectsApi.getProject).mockResolvedValue(ready)
+    vi.mocked(projectsApi.applyMilestoneLifecycle).mockRejectedValue({ failure: 'opaque' })
+    render(
+      <MemoryRouter initialEntries={['/projects/12/milestones/m1']}>
+        <Routes>
+          <Route
+            path="/projects/:number/milestones/:milestoneID"
+            element={<ProjectDetailPage view="milestone" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '完成里程碑' }))
+
+    expect(await screen.findByText(
+      '完成失败：暂时无法完成里程碑，请稍后重试。',
+    )).toHaveAttribute('role', 'alert')
+  })
+
   it('updates Milestone task counts when the task composer creates a task', async () => {
     vi.mocked(projectsApi.getProject).mockResolvedValue(MILESTONE_DETAIL)
     render(
@@ -429,11 +746,11 @@ describe('ProjectDetailPage', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('0/1 完成')).toBeVisible()
+    expect(await screen.findByText('0/1 项任务已结束')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '新建任务' }))
     const onCreated = openTaskComposer.mock.calls.at(-1)?.[0].onCreated as (task: Task) => void
     act(() => onCreated({ ...TASK, id: 'task-502', number: 502, title: 'Second task' }))
 
-    expect(screen.getByText('0/2 完成')).toBeVisible()
+    expect(screen.getByText('0/2 项任务已结束')).toBeVisible()
   })
 })

@@ -46,6 +46,7 @@ import { useBreakpoint } from '@/hooks/useBreakpoint'
 import { useIdentity } from '@/identity'
 import type { Task, UserRef } from '@/task-types'
 import { cn } from '@/lib/utils'
+import { deriveMilestoneCompletionReadiness } from './milestone-completion-readiness'
 
 type ProjectView = 'workspace' | 'milestone'
 
@@ -71,6 +72,10 @@ const ACTIVITY_LABELS: Record<string, string> = {
   milestone_reopened: '重新开启了里程碑',
 }
 
+function errorMessage(reason: unknown, fallback: string): string {
+  return reason instanceof Error && reason.message.trim() ? reason.message : fallback
+}
+
 export default function ProjectDetailPage({ view = 'workspace' }: { view?: ProjectView }) {
   const number = Number(useParams().number)
   const selectedMilestoneID = useParams().milestoneID
@@ -85,7 +90,7 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
   const reloadRequestRef = useRef(0)
   const isPlatformAdmin = actor?.platform_role === 'ADMIN' && !impersonation
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<boolean> => {
     const requestID = ++reloadRequestRef.current
     setError('')
     try {
@@ -93,7 +98,7 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
         getProject(number),
         listProjectMembers(number),
       ])
-      if (requestID !== reloadRequestRef.current) return
+      if (requestID !== reloadRequestRef.current) return false
       // Dependent versioned actions may become clickable as soon as reload
       // resolves. Commit the new aggregate versions before returning so a
       // fast follow-up action never submits the stale ETags from the previous
@@ -102,10 +107,12 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
         setDetail(loaded)
         setMemberships(loadedMemberships)
       })
+      return true
     } catch (reason) {
       if (requestID === reloadRequestRef.current) {
-        setError((reason as Error).message)
+        setError(errorMessage(reason, '暂时无法加载项目，请稍后重试。'))
       }
+      return false
     }
   }, [number])
 
@@ -128,15 +135,16 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
     setMutationPending(true)
     try {
       await operation()
-      await reload()
-      return true
+      return await reload()
     } catch (reason) {
       if (reason instanceof ProblemError && reason.code === 'VERSION_CONFLICT') {
-        await reload()
-        setError('内容已被其他用户或 Agent 更新，已加载最新版本。')
+        const refreshed = await reload()
+        setError(refreshed
+          ? '内容已被其他用户或 Agent 更新，已加载最新版本。'
+          : '内容已被其他用户或 Agent 更新，但无法加载最新版本。请刷新页面后重试。')
         return false
       }
-      setError((reason as Error).message)
+      setError(errorMessage(reason, '操作失败，请稍后重试。'))
       return false
     } finally {
       setMutationPending(false)
@@ -274,7 +282,9 @@ export default function ProjectDetailPage({ view = 'workspace' }: { view?: Proje
               projectVersion={project.version}
               canManage={canManageProject}
               archived={Boolean(project.archived_at)}
-              onChanged={reload}
+              onChanged={async () => {
+                await reload()
+              }}
             />
           </div>
         )}
@@ -358,7 +368,7 @@ function Milestones({
   users: UserRef[]
   defaultOwnerID: string
   onMutate: (operation: () => Promise<unknown>) => Promise<boolean>
-  onReload: () => Promise<void>
+  onReload: () => Promise<boolean>
   onTaskCreated: (task: Task) => void
 }) {
   const project = detail.project
@@ -366,24 +376,35 @@ function Milestones({
   const [milestoneDetailsOpen, setMilestoneDetailsOpen] = useState(false)
   const [acceptanceOpen, setAcceptanceOpen] = useState(false)
   const [acceptanceMutationPending, setAcceptanceMutationPending] = useState(false)
+  const [completionPending, setCompletionPending] = useState(false)
+  const [completionStateUnknown, setCompletionStateUnknown] = useState(false)
+  const [completionFeedback, setCompletionFeedback] = useState<{
+    kind: 'success' | 'error'
+    message: string
+  } | null>(null)
+  const acceptanceToggleRef = useRef<HTMLButtonElement>(null)
   const selectedTasks = selected
     ? detail.tasks.filter((task) => !task.archived_at && task.milestone?.id === selected.id)
     : []
   const concludedTasks = selectedTasks.filter((task) => ['done', 'cancelled'].includes(task.phase))
-  const tasksConcluded = selectedTasks.length > 0 && concludedTasks.length === selectedTasks.length
-  const acceptanceSatisfied = selected?.acceptance_criteria.filter((criterion) => (
-    ['passed', 'waived'].includes(criterion.current_check?.outcome ?? '')
-  )).length ?? 0
+  const completionReadiness = selected
+    ? deriveMilestoneCompletionReadiness(selected, detail.tasks)
+    : null
 
   useEffect(() => {
     setEditingMilestone(false)
     setMilestoneDetailsOpen(false)
     setAcceptanceOpen(false)
     setAcceptanceMutationPending(false)
+    setCompletionPending(false)
+    setCompletionStateUnknown(false)
+    setCompletionFeedback(null)
   }, [selected?.id])
   useEffect(() => {
-    if (selected?.status === 'completed' || tasksConcluded) setAcceptanceOpen(true)
-  }, [selected?.status, tasksConcluded])
+    if (selected?.status === 'completed' || completionReadiness?.unfinishedTasks === 0) {
+      setAcceptanceOpen(true)
+    }
+  }, [completionReadiness?.unfinishedTasks, selected?.status])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -398,6 +419,7 @@ function Milestones({
   }
 
   if (selected) {
+    const readiness = completionReadiness!
     const mutateAcceptance = async (operation: () => Promise<unknown>) => {
       setAcceptanceMutationPending(true)
       try {
@@ -412,6 +434,75 @@ function Milestones({
       if (action === 'reopen' && !reason) return
       await onMutate(() => applyMilestoneLifecycle(project.number, project.version, selected.id, selected.version, action, reason))
     }
+    const completeMilestone = async () => {
+      if (!readiness.canComplete || completionPending) return
+      setCompletionPending(true)
+      setCompletionStateUnknown(false)
+      setCompletionFeedback(null)
+      try {
+        await applyMilestoneLifecycle(
+          project.number,
+          project.version,
+          selected.id,
+          selected.version,
+          'complete',
+        )
+        const refreshed = await onReload()
+        if (refreshed) {
+          setCompletionFeedback({ kind: 'success', message: '里程碑已完成，最新状态已加载。' })
+        } else {
+          setCompletionStateUnknown(true)
+          setCompletionFeedback({
+            kind: 'error',
+            message: '里程碑操作已提交，但无法加载最新状态。请刷新页面后确认。',
+          })
+        }
+      } catch (reason) {
+        if (reason instanceof ProblemError && (reason.status === 409 || reason.status === 412)) {
+          const refreshed = await onReload()
+          if (!refreshed) setCompletionStateUnknown(true)
+          setCompletionFeedback({
+            kind: 'error',
+            message: refreshed
+              ? (reason.status === 412 || reason.code === 'VERSION_CONFLICT'
+                  ? '里程碑已被其他用户或 Agent 更新，已加载最新状态，请重新确认。'
+                  : '后端拒绝完成：当前状态不满足完成条件。已加载最新状态，请按下方提示处理后重试。')
+              : (reason.status === 412 || reason.code === 'VERSION_CONFLICT'
+                  ? '里程碑已被其他用户或 Agent 更新，但无法加载最新状态。请刷新页面后确认。'
+                  : '后端拒绝完成，但无法加载最新状态。请刷新页面后确认当前阻塞原因。'),
+          })
+        } else {
+          setCompletionFeedback({
+            kind: 'error',
+            message: `完成失败：${errorMessage(reason, '暂时无法完成里程碑，请稍后重试。')}`,
+          })
+        }
+      } finally {
+        setCompletionPending(false)
+      }
+    }
+    const focusAcceptance = () => {
+      setAcceptanceOpen(true)
+      acceptanceToggleRef.current?.focus()
+    }
+    const readinessCopy = {
+      planned: ['尚未激活', '激活后才能完成里程碑。'],
+      unfinished_tasks: ['尚有任务未结束', `结束或取消剩余 ${readiness.unfinishedTasks} 项任务。`],
+      missing_criteria: ['需要验收标准', '添加至少一条有效验收标准。'],
+      waiting_acceptance: ['等待验收', `完成 ${readiness.unsatisfiedCriteria} 项未满足的验收检查。`],
+      ready: ['可以完成', '任务与验收均已满足，可以完成里程碑。'],
+      completed: ['里程碑已完成', '此里程碑已经进入终态。'],
+      cancelled: ['里程碑已取消', '此里程碑已经进入终态。'],
+    }[readiness.state]
+    const readinessTone = {
+      planned: 'border-l-border-strong',
+      unfinished_tasks: 'border-l-accent',
+      missing_criteria: 'border-l-status-in-review',
+      waiting_acceptance: 'border-l-status-in-review',
+      ready: 'border-l-secondary',
+      completed: 'border-l-secondary',
+      cancelled: 'border-l-danger',
+    }[readiness.state]
     return (
       <section className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="rounded-lg border border-border bg-surface px-4 py-3">
@@ -421,7 +512,7 @@ function Milestones({
             </Link>
             <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{selected.name}</h2>
             <span className="shrink-0 text-xs text-fg-muted">
-              {concludedTasks.length}/{selectedTasks.length} 完成
+              {concludedTasks.length}/{selectedTasks.length} 项任务已结束
             </span>
             <span className="shrink-0 text-xs text-fg-muted">
               目标 {selected.target_date ?? '未设置'}
@@ -444,6 +535,52 @@ function Milestones({
                 aria-hidden="true"
               />
             </button>
+          </div>
+
+          <div className={cn(
+            'mt-3 grid min-w-0 gap-3 border-t border-l-2 border-t-border pt-3 pl-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center',
+            readinessTone,
+          )}>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-fg">完成准备度：{readinessCopy[0]}</p>
+              <p id="milestone-completion-guidance" className="mt-1 text-xs leading-5 text-fg-muted">
+                {readiness.unfinishedTasks} 项任务未结束 · {readiness.unsatisfiedCriteria}/{readiness.activeCriteria} 项验收未满足
+                <span className="block">下一步：{readinessCopy[1]}</span>
+              </p>
+              {completionFeedback && (
+                <p
+                  role={completionFeedback.kind === 'error' ? 'alert' : 'status'}
+                  className={cn(
+                    'mt-2 text-xs leading-5',
+                    completionFeedback.kind === 'error' ? 'text-danger' : 'text-secondary',
+                  )}
+                >
+                  {completionFeedback.message}
+                </p>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+              {readiness.state === 'waiting_acceptance' && (
+                <button
+                  type="button"
+                  onClick={focusAcceptance}
+                  className="rounded-md border border-border-strong px-3 py-2 text-sm font-medium text-fg hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  前往验收
+                </button>
+              )}
+              {selected.status === 'active' && (
+                <button
+                  type="button"
+                  aria-describedby="milestone-completion-guidance"
+                  disabled={!readiness.canComplete || completionPending || acceptanceMutationPending || completionStateUnknown}
+                  onClick={() => void completeMilestone()}
+                  className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {completionPending ? '正在完成…' : '完成里程碑'}
+                </button>
+              )}
+            </div>
           </div>
 
           {milestoneDetailsOpen && (
@@ -469,22 +606,17 @@ function Milestones({
                     编辑里程碑
                   </button>
                   {selected.status === 'planned' && (
-                    <button disabled={acceptanceMutationPending} onClick={() => void lifecycle('activate')} className="rounded-md bg-accent px-3 py-1.5 text-sm text-white disabled:cursor-wait disabled:opacity-50">
+                    <button disabled={acceptanceMutationPending || completionPending} onClick={() => void lifecycle('activate')} className="rounded-md bg-accent px-3 py-1.5 text-sm text-white disabled:cursor-wait disabled:opacity-50">
                       激活
                     </button>
                   )}
-                  {selected.status === 'active' && (
-                    <button disabled={acceptanceMutationPending} onClick={() => void lifecycle('complete')} className="rounded-md bg-accent px-3 py-1.5 text-sm text-white disabled:cursor-wait disabled:opacity-50">
-                      完成
-                    </button>
-                  )}
                   {['planned', 'active'].includes(selected.status) && (
-                    <button disabled={acceptanceMutationPending} onClick={() => void lifecycle('cancel')} className="rounded-md border border-border-strong px-3 py-1.5 text-sm disabled:cursor-wait disabled:opacity-50">
+                    <button disabled={acceptanceMutationPending || completionPending} onClick={() => void lifecycle('cancel')} className="rounded-md border border-border-strong px-3 py-1.5 text-sm disabled:cursor-wait disabled:opacity-50">
                       取消
                     </button>
                   )}
                   {['completed', 'cancelled'].includes(selected.status) && (
-                    <button disabled={acceptanceMutationPending} onClick={() => void lifecycle('reopen')} className="rounded-md border border-border-strong px-3 py-1.5 text-sm disabled:cursor-wait disabled:opacity-50">
+                    <button disabled={acceptanceMutationPending || completionPending} onClick={() => void lifecycle('reopen')} className="rounded-md border border-border-strong px-3 py-1.5 text-sm disabled:cursor-wait disabled:opacity-50">
                       重新开启
                     </button>
                   )}
@@ -538,6 +670,7 @@ function Milestones({
 
         <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <button
+            ref={acceptanceToggleRef}
             type="button"
             aria-expanded={acceptanceOpen}
             aria-controls="milestone-acceptance"
@@ -545,11 +678,11 @@ function Milestones({
             className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-subtle/70"
           >
             <ListChecks className="size-4 shrink-0 text-secondary" aria-hidden="true" />
-            <span className="text-sm font-medium">验收 {acceptanceSatisfied}/{selected.acceptance_criteria.length}</span>
+            <span className="text-sm font-medium">验收 {readiness.satisfiedCriteria}/{readiness.activeCriteria}</span>
             <span className="min-w-0 flex-1 truncate text-xs text-fg-muted">
-              {tasksConcluded || selected.status === 'completed'
+              {readiness.unfinishedTasks === 0 || selected.status === 'completed'
                 ? '任务已结束，可以逐项检查验收结果'
-                : `尚有 ${selectedTasks.length - concludedTasks.length} 项任务未完成`}
+                : `尚有 ${readiness.unfinishedTasks} 项任务未完成`}
             </span>
             <ChevronDown
               className={cn('size-4 shrink-0 text-fg-muted transition-transform', acceptanceOpen && 'rotate-180')}
